@@ -1,3 +1,4 @@
+import * as NotionTweaksEnhancements from './enhancements.ts';
 import type { NotificationLog } from './grouping.ts';
 
 const NOTION_ORIGIN = 'https://app.notion.com';
@@ -124,9 +125,13 @@ const badgeText = (count: number) => (count > MAX_BADGE_COUNT ? `${MAX_BADGE_COU
 // Sets the toolbar badge, and passes the count to an open panel through chrome.storage.session.
 export async function updateUnreadCount(spaceId: string) {
   try {
-    const count = await loadUnreadCount(spaceId);
+    const [count, settings] = await Promise.all([
+      loadUnreadCount(spaceId),
+      NotionTweaksEnhancements.readSettings().catch(() => ({})),
+    ]);
+    const onIcon = NotionTweaksEnhancements.isOn(settings, 'toolbar-count');
     await Promise.all([
-      chrome.action.setBadgeText({ text: badgeText(count) }),
+      chrome.action.setBadgeText({ text: onIcon ? badgeText(count) : '' }),
       chrome.storage.session.set({ unreadCount: count }),
     ]);
   } catch (error) {

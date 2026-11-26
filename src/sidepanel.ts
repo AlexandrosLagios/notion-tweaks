@@ -2,6 +2,7 @@ import * as NotionTweaksApi from './notion-api.ts';
 import * as NotionTweaksGrouping from './grouping.ts';
 import * as NotionTweaksPanel from './panel.ts';
 import * as NotionTweaksSchedule from './schedule.ts';
+import * as NotionTweaksSettings from './settings-view.ts';
 import type { InboxType, Space } from './notion-api.ts';
 import type { Group, Row, Rule } from './grouping.ts';
 import type { Handlers, View } from './panel.ts';
@@ -229,6 +230,9 @@ async function changeArchivedState(items: Row[], groupName: string, archive: boo
 }
 
 const handlers: Handlers = {
+  onSettings() {
+    NotionTweaksSettings.openSettings().catch(console.error);
+  },
   onReload() {
     spacesFetchedFor = undefined;
     refresh();

@@ -56,6 +56,11 @@
       #reply-later { width: min(320px, calc(100vw - 32px)); }
       .scheduled > summary > span:first-child { color: #d9730d; }
       li.overdue::before, li.failed::before { content: ''; position: absolute; left: 5px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: #d9730d; }
+      #settings { width: min(320px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+      #settings fieldset { margin: 0 0 10px; padding: 0; border: 0; }
+      #settings legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
+      #settings label { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-weight: 400; cursor: pointer; }
+      #settings input[type=checkbox] { width: auto; margin: 0; }
     </style>
   </head>
   <body>
@@ -80,6 +85,15 @@
         <div class="dialog-actions">
           <button value="schedule">Schedule</button>
           <button value="" formnovalidate>Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="settings">
+      <form method="dialog">
+        <p class="dialog-title">Settings</p>
+        <div class="switches"></div>
+        <div class="dialog-actions">
+          <button value="">Done</button>
         </div>
       </form>
     </dialog>

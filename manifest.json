@@ -10,8 +10,9 @@
   "action": { "default_title": "Open the inbox" },
   "side_panel": { "default_path": "sidepanel.html" },
   "content_scripts": [
+    { "matches": ["https://app.notion.com/*"], "js": ["src/page-switches.js"], "run_at": "document_start" },
     { "matches": ["https://app.notion.com/*"], "js": ["src/content-main.js"], "world": "MAIN" },
     { "matches": ["https://app.notion.com/*"], "js": ["src/content.js"] }
   ],
-  "web_accessible_resources": [{ "resources": ["src/picker.js", "src/schedule.js"], "matches": ["https://app.notion.com/*"] }]
+  "web_accessible_resources": [{ "resources": ["src/picker.js", "src/schedule.js", "src/enhancements.js"], "matches": ["https://app.notion.com/*"] }]
 }

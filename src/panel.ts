@@ -2,6 +2,7 @@ import * as NotionTweaksApi from './notion-api.ts';
 import * as NotionTweaksGrouping from './grouping.ts';
 import * as NotionTweaksSchedule from './schedule.ts';
 import * as NotionTweaksPicker from './picker.ts';
+import * as NotionTweaksSettings from './settings-view.ts';
 import type { InboxType, Space } from './notion-api.ts';
 import type { Group, Row } from './grouping.ts';
 import type { ScheduledComment } from './schedule.ts';
@@ -26,6 +27,7 @@ type PanelView = View & {
 };
 
 export interface Handlers {
+  onSettings(): void;
   onReload(): void;
   onLoadMore(): void;
   onFilter(inboxType: InboxType): void;
@@ -431,6 +433,8 @@ const spaceSelect = (spaces: Space[], spaceId: string | undefined, onSpace: (spa
 export function render(view: PanelView, handlers: Handlers) {
   const reload = el('button', { textContent: 'Reload' });
   reload.addEventListener('click', handlers.onReload);
+  const settings = el('button', { textContent: '⚙︎', title: 'Settings', ariaLabel: 'Settings' });
+  settings.addEventListener('click', handlers.onSettings);
   const scrollTop = root.querySelector('.panel')?.scrollTop ?? 0;
   const panel = el(
     'div',
@@ -452,6 +456,7 @@ export function render(view: PanelView, handlers: Handlers) {
       ...spaceSelect(view.spaces, view.spaceId, handlers.onSpace),
       choiceSelect({ ariaLabel: 'Status' }, FILTER_OPTIONS, view.inboxType, handlers.onFilter),
       reload,
+      settings,
     ),
     ...scheduledSection(view.scheduled, handlers),
     ...body(view, handlers),
@@ -479,5 +484,6 @@ export function showSpaces(spaces: Space[], spaceId: string | undefined, onSpace
 export const isBusy = () =>
   root.matches(':hover') ||
   newGroupDialog.open ||
+  NotionTweaksSettings.isOpen() ||
   replyDialog.open ||
   (document.hasFocus() && document.activeElement instanceof HTMLSelectElement);

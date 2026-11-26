@@ -1,4 +1,5 @@
 import * as NotionTweaksApi from './notion-api.ts';
+import * as NotionTweaksEnhancements from './enhancements.ts';
 import * as NotionTweaksSchedule from './schedule.ts';
 import type { ScheduledComment } from './schedule.ts';
 
@@ -114,6 +115,14 @@ chrome.runtime.onMessage.addListener((message: { sendNow?: string; schedule?: Sc
 chrome.storage.local.onChanged.addListener(({ [SCHEDULE_KEY]: change }) => {
   if (change) {
     showDecisionBadge((change.newValue as ScheduledComment[] | undefined) ?? []).catch(console.error);
+  }
+});
+
+// A switch change shows or clears the toolbar count at once, instead of at the next poll.
+chrome.storage.sync.onChanged.addListener(async ({ [NotionTweaksEnhancements.SETTINGS_KEY]: change }) => {
+  const { spaceId } = await chrome.storage.local.get<{ spaceId?: string }>('spaceId');
+  if (change && spaceId) {
+    await NotionTweaksApi.updateUnreadCount(spaceId).catch(console.error);
   }
 });
 

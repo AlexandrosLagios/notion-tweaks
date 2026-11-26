@@ -4,16 +4,29 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import manifest from '../manifest.json' with { type: 'json' };
 
-test('the manifest runs the comment box scripts on Notion only, with the props reader in the main world first', () => {
+test('the manifest runs the page switches first at document_start, then the comment box scripts, on Notion only', () => {
   assert.deepEqual(
-    manifest.content_scripts.map(({ matches, js, world }) => ({ matches, js, world })),
+    manifest.content_scripts.map(({ matches, js, world, run_at }) => ({ matches, js, world, run_at })),
     [
-      { matches: ['https://app.notion.com/*'], js: ['src/content-main.js'], world: 'MAIN' },
-      { matches: ['https://app.notion.com/*'], js: ['src/content.js'], world: undefined },
+      { matches: ['https://app.notion.com/*'], js: ['src/page-switches.js'], world: undefined, run_at: 'document_start' },
+      { matches: ['https://app.notion.com/*'], js: ['src/content-main.js'], world: 'MAIN', run_at: undefined },
+      { matches: ['https://app.notion.com/*'], js: ['src/content.js'], world: undefined, run_at: undefined },
     ],
   );
   manifest.content_scripts.forEach(({ js: [script] }) =>
     assert.equal(existsSync(path.join(import.meta.dirname, '..', script.replace(/\.js$/, '.ts'))), true, script),
+  );
+});
+
+test('the manifest asks for the same permissions as before, because a new permission can disable the extension at the update', () => {
+  assert.deepEqual(manifest.permissions, ['storage', 'scripting', 'sidePanel', 'alarms']);
+  assert.deepEqual(manifest.host_permissions, ['https://app.notion.com/*']);
+});
+
+test('each module that a Notion page loads at run time is web accessible', () => {
+  const resources = manifest.web_accessible_resources.flatMap(({ resources }) => resources);
+  ['src/picker.js', 'src/schedule.js', 'src/enhancements.js'].forEach((file) =>
+    assert.equal(resources.includes(file), true, file),
   );
 });
 
@@ -43,8 +56,8 @@ test('the manifest asks only for permissions without an install warning, so an u
   assert.deepEqual([...manifest.permissions].sort(), ['alarms', 'scripting', 'sidePanel', 'storage']);
 });
 
-test('the manifest exposes to Notion only the modules that the comment box script loads', () => {
+test('the manifest exposes to Notion only the modules that the content scripts load', () => {
   assert.deepEqual(manifest.web_accessible_resources, [
-    { resources: ['src/picker.js', 'src/schedule.js'], matches: ['https://app.notion.com/*'] },
+    { resources: ['src/picker.js', 'src/schedule.js', 'src/enhancements.js'], matches: ['https://app.notion.com/*'] },
   ]);
 });
