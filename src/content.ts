@@ -7,6 +7,7 @@ type Picker = typeof import('./picker.ts');
 const READ_EVENT = 'enhanced-notion:read-target';
 const BUTTON_CLASS = 'enhanced-notion-send-later';
 const SVG = 'http://www.w3.org/2000/svg';
+const PIXEL_WIDTH = /(^|;)\s*width:\s*[\d.]+px/;
 // Notion handles these events for its own shortcuts and editor, so they stay inside the dialog.
 const DIALOG_EVENTS = ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'paste', 'copy', 'cut'];
 const DIALOG_STYLE = `
@@ -20,6 +21,8 @@ const DIALOG_STYLE = `
   .actions button { font: inherit; padding: 4px 12px; border: 1px solid #8886; border-radius: 4px; color: inherit; background: none; cursor: pointer; }
   .actions button[value=schedule] { color: white; background: #2383e2; border-color: #2383e2; }
 `;
+
+const isSwitchOn = (id: string) => (document.documentElement.dataset.enhancedNotionOn ?? '').split(' ').includes(id);
 
 function readTarget(box: HTMLElement): Comment | null {
   box.dispatchEvent(new CustomEvent(READ_EVENT, { bubbles: true }));
@@ -176,14 +179,49 @@ function addClockButtons() {
   }
 }
 
-addClockButtons();
+// Notion sets the page width as an inline pixel width on an element without a stable class, so the script marks that element.
+function markPageWidth() {
+  for (const start of document.querySelectorAll('.notion-frame .notion-page-content, .notion-frame h1')) {
+    for (let node = start.parentElement; node && !node.classList.contains('notion-frame'); node = node.parentElement) {
+      if (PIXEL_WIDTH.test(node.getAttribute('style') ?? '')) {
+        node.dataset.enhancedNotion = 'page-width';
+        break;
+      }
+    }
+  }
+}
+
+// The panel opens a page comment with d= in the URL, so the page comment bar stays visible for that comment.
+const markDiscussionLink = () =>
+  document.documentElement.toggleAttribute('data-enhanced-notion-discussion-link', new URLSearchParams(location.search).has('d'));
+
+function scanPage() {
+  addClockButtons();
+  markPageWidth();
+  markDiscussionLink();
+}
+
+// The browser shows the title of an element as a tooltip, so a cut cell shows its full text on hover.
+document.addEventListener('mouseover', ({ target }) => {
+  if (!isSwitchOn('cell-tooltips') || !(target instanceof HTMLElement) || !target.closest('.notion-table-view-cell')) {
+    return;
+  }
+  for (let node: HTMLElement | null = target; node && !node.classList.contains('notion-table-view-cell'); node = node.parentElement) {
+    if (node.scrollWidth > node.clientWidth) {
+      node.title ||= node.textContent?.trim() ?? '';
+      return;
+    }
+  }
+});
+
+scanPage();
 let scanQueued = false;
 new MutationObserver(() => {
   if (!scanQueued) {
     scanQueued = true;
     requestAnimationFrame(() => {
       scanQueued = false;
-      addClockButtons();
+      scanPage();
     });
   }
 }).observe(document.body, { childList: true, subtree: true });
