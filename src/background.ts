@@ -100,7 +100,10 @@ chrome.alarms.onAlarm.addListener(async ({ name }) => {
 });
 
 // The panel and the comment box button add entries here, so the worker is the only writer of a new entry.
-chrome.runtime.onMessage.addListener((message: { sendNow?: string; schedule?: ScheduledComment }, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: { sendNow?: string; schedule?: ScheduledComment; openPage?: string }, sender, sendResponse) => {
+  if (message.openPage && sender.tab?.id !== undefined) {
+    NotionTweaksApi.openPageInTab(sender.tab.id, message.openPage).catch(console.error);
+  }
   if (message.sendNow) {
     enqueueSend(message.sendNow, false);
   }

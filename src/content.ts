@@ -3,6 +3,7 @@ import type { ScheduledComment } from './schedule.ts';
 
 // A content script cannot import a module statically, so the script loads the picker module at its first use.
 type Picker = typeof import('./picker.ts');
+type PageTools = typeof import('./page-tools.ts');
 
 const READ_EVENT = 'enhanced-notion:read-target';
 const BUTTON_CLASS = 'enhanced-notion-send-later';
@@ -22,6 +23,18 @@ const DIALOG_STYLE = `
   .actions button[value=schedule] { color: white; background: #2383e2; border-color: #2383e2; }
 `;
 
+const COPY_CLASS = 'enhanced-notion-copy';
+const COPY_LABEL = 'Copy';
+const COPY_LABEL_MS = 2000;
+const MENU_STYLE = `
+  [popover] { box-sizing: border-box; min-width: 160px; max-width: 280px; margin: 0; padding: 4px; border: 1px solid #8884; border-radius: 6px;
+    font: 14px/1.4 ui-sans-serif, -apple-system, sans-serif; color: CanvasText; background: Canvas; color-scheme: light dark; }
+  button { display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: 4px; font: inherit; text-align: left;
+    color: inherit; background: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button:hover { background: #8883; }
+  p { margin: 4px 8px; opacity: 0.65; }
+`;
+
 const isSwitchOn = (id: string) => (document.documentElement.dataset.enhancedNotionOn ?? '').split(' ').includes(id);
 
 function readTarget(box: HTMLElement): Comment | null {
@@ -33,6 +46,99 @@ function readTarget(box: HTMLElement): Comment | null {
 
 let pickerModule: Promise<Picker> | undefined;
 const loadPicker = () => (pickerModule ??= import(chrome.runtime.getURL('src/picker.js')));
+
+let pageToolsModule: Promise<PageTools> | undefined;
+const loadPageTools = () => (pageToolsModule ??= import(chrome.runtime.getURL('src/page-tools.js')));
+
+interface MenuItem {
+  label: string;
+  run(): void;
+}
+
+let menu: HTMLDivElement | undefined;
+
+// One menu at a time, in a shadow root, so the styles of Notion and of the menu stay apart. The menu buttons keep
+// the focus where it was, so a snippet goes in at the caret of the comment box.
+function showMenu(anchor: HTMLElement, items: MenuItem[], note?: string) {
+  if (!menu) {
+    menu = Object.assign(document.createElement('div'), { popover: 'auto' });
+    const host = document.createElement('div');
+    host.attachShadow({ mode: 'open' }).append(Object.assign(document.createElement('style'), { textContent: MENU_STYLE }), menu);
+    for (const type of DIALOG_EVENTS) {
+      host.addEventListener(type, (event) => event.stopPropagation());
+    }
+    document.body.append(host);
+  }
+  const shown = menu;
+  shown.replaceChildren(
+    ...items.map(({ label, run }) => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: label, title: label });
+      button.addEventListener('mousedown', (event) => event.preventDefault());
+      button.addEventListener('click', () => {
+        shown.hidePopover();
+        run();
+      });
+      return button;
+    }),
+    ...(note ? [Object.assign(document.createElement('p'), { textContent: note })] : []),
+  );
+  const { left, bottom } = anchor.getBoundingClientRect();
+  Object.assign(shown.style, { position: 'fixed', inset: 'auto', left: `${left}px`, top: `${bottom + 4}px` });
+  shown.showPopover();
+}
+
+function copyText(button: HTMLButtonElement, text: string) {
+  navigator.clipboard.writeText(text).then(
+    () => (button.textContent = 'Copied'),
+    () => (button.textContent = 'Copy failed'),
+  );
+  setTimeout(() => (button.textContent = COPY_LABEL), COPY_LABEL_MS);
+}
+
+async function showCopyMenu(button: HTMLButtonElement) {
+  const { pageIdOf, dashedId, markdownLink } = await loadPageTools();
+  const id = pageIdOf(location.pathname);
+  if (id) {
+    showMenu(button, [
+      { label: 'Markdown link', run: () => copyText(button, markdownLink(pageTitle(), id)) },
+      { label: 'Page ID', run: () => copyText(button, dashedId(id)) },
+    ]);
+  }
+}
+
+function addCopyButton() {
+  const more = document.querySelector('.notion-topbar-more-button');
+  if (!more || document.querySelector(`.${COPY_CLASS}`)) {
+    return;
+  }
+  const button = Object.assign(document.createElement('button'), {
+    type: 'button',
+    className: COPY_CLASS,
+    textContent: COPY_LABEL,
+    title: 'Copy a Markdown link or the page ID',
+  });
+  button.style.cssText =
+    'height:28px;padding:0 8px;border:0;border-radius:6px;font:inherit;font-size:14px;color:inherit;background:none;opacity:0.8;cursor:pointer';
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    showCopyMenu(button).catch(console.error);
+  });
+  more.before(button);
+}
+
+let lastPeekId: string | undefined;
+
+// Notion shows a peek with p=<id> in the URL, so the switch opens the same page in full instead.
+async function openPeekAsFullPage() {
+  if (!isSwitchOn('open-full-page')) {
+    return;
+  }
+  const id = (await loadPageTools()).peekPageId(location.search);
+  if (id && id !== lastPeekId) {
+    chrome.runtime.sendMessage({ openPage: `/p/${id}` }).catch(console.error);
+  }
+  lastPeekId = id ?? lastPeekId;
+}
 
 // The dialog lives in a shadow root, so the styles of Notion and of the dialog stay apart.
 function createDialog({ el, createPicker, PICKER_STYLE }: Picker) {
@@ -199,6 +305,8 @@ function scanPage() {
   addClockButtons();
   markPageWidth();
   markDiscussionLink();
+  addCopyButton();
+  openPeekAsFullPage().catch(console.error);
 }
 
 // The browser shows the title of an element as a tooltip, so a cut cell shows its full text on hover.

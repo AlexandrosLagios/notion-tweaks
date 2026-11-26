@@ -346,23 +346,28 @@ function navigateInPlace(url: string, timeoutMs: number) {
   }
 }
 
-export async function openPage(path: string) {
+export async function openPageInTab(tabId: number, path: string) {
   const url = pageUrl(path);
-  const tabs = await chrome.tabs.query({ url: `${NOTION_ORIGIN}/*`, currentWindow: true });
-  const tab = tabs.find((candidate) => candidate.active) ?? tabs[0];
-  if (!tab) {
-    await chrome.tabs.create({ url });
-    return;
-  }
-  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.tabs.update(tabId, { active: true });
   try {
     await chrome.scripting.executeScript({
-      target: { tabId: tab.id! },
+      target: { tabId },
       world: 'MAIN',
       func: navigateInPlace,
       args: [url, IN_PLACE_TIMEOUT_MS],
     });
   } catch {
-    await chrome.tabs.update(tab.id, { url });
+    await chrome.tabs.update(tabId, { url });
   }
+}
+
+// Resolves with the tab that shows the page, so the panel can send the tab a message.
+export async function openPage(path: string) {
+  const tabs = await chrome.tabs.query({ url: `${NOTION_ORIGIN}/*`, currentWindow: true });
+  const tab = tabs.find((candidate) => candidate.active) ?? tabs[0];
+  if (!tab) {
+    return (await chrome.tabs.create({ url: pageUrl(path) })).id;
+  }
+  await openPageInTab(tab.id!, path);
+  return tab.id;
 }

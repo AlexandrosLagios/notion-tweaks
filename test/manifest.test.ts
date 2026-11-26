@@ -25,7 +25,7 @@ test('the manifest asks for the same permissions as before, because a new permis
 
 test('each module that a Notion page loads at run time is web accessible', () => {
   const resources = manifest.web_accessible_resources.flatMap(({ resources }) => resources);
-  ['src/picker.js', 'src/schedule.js', 'src/enhancements.js'].forEach((file) =>
+  ['src/picker.js', 'src/schedule.js', 'src/enhancements.js', 'src/page-tools.js'].forEach((file) =>
     assert.equal(resources.includes(file), true, file),
   );
 });
@@ -58,6 +58,6 @@ test('the manifest asks only for permissions without an install warning, so an u
 
 test('the manifest exposes to Notion only the modules that the content scripts load', () => {
   assert.deepEqual(manifest.web_accessible_resources, [
-    { resources: ['src/picker.js', 'src/schedule.js', 'src/enhancements.js'], matches: ['https://app.notion.com/*'] },
+    { resources: ['src/picker.js', 'src/schedule.js', 'src/enhancements.js', 'src/page-tools.js'], matches: ['https://app.notion.com/*'] },
   ]);
 });

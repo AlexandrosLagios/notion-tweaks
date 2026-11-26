@@ -20,6 +20,7 @@ const STYLE = `
     border-inline-start: 1px solid #8885;
     pointer-events: none;
   }
+  html:not([data-enhanced-notion-on~="copy-buttons"]) .enhanced-notion-copy { display: none !important; }
 `;
 
 const style = document.createElement('style');
