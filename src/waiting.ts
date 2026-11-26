@@ -83,9 +83,9 @@ export function newThreadOf(entry: WaitingEntry, threads: Record<string, Thread>
   return Object.entries(threads)
     .flatMap(([id, thread]) => {
       const first = firstComments[thread.comments?.[0] ?? ''];
-      return first && isFromSend(entry, first) ? [{ id, time: first.created_time }] : [];
+      return first && isFromSend(entry, first) ? [{ id, distance: Math.abs(first.created_time - entry.sentAt) }] : [];
     })
-    .sort((a, b) => b.time - a.time)[0]?.id;
+    .sort((a, b) => a.distance - b.distance)[0]?.id;
 }
 
 export const isDue = (entry: WaitingEntry, now: number) => Boolean(entry.discussionId) && now - entry.sentAt >= WAIT_MS;

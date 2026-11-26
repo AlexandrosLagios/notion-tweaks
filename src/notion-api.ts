@@ -273,8 +273,11 @@ export async function loadRecords(userId: string, spaceId: string, table: string
     { requests: ids.map((id) => ({ pointer: { table, id, spaceId }, version: -1 })) },
     { headers: accountHeaders(userId, spaceId) },
   );
+  if (!recordMap) {
+    throw new NotionApiError('syncRecordValuesMain', 'unexpected response');
+  }
   return Object.fromEntries(
-    Object.entries(recordMap?.[table] ?? {}).map(([id, record]: [string, any]) => [id, record?.value?.value ?? record?.value]),
+    Object.entries(recordMap[table] ?? {}).map(([id, record]: [string, any]) => [id, record?.value?.value ?? record?.value]),
   );
 }
 

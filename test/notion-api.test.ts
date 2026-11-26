@@ -220,3 +220,15 @@ test('postComment resolves with the id of the thread', async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+test('loadRecords rejects a response without a record map, and accepts a record map without the table', async () => {
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response('{}');
+    await assert.rejects(loadRecords(USER_ID, 's1', 'discussion', ['d1']), /unexpected response/);
+    globalThis.fetch = async () => new Response(JSON.stringify({ recordMap: {} }));
+    assert.deepEqual(await loadRecords(USER_ID, 's1', 'discussion', ['d1']), {});
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -79,6 +79,13 @@ test('the new thread of the user is the newest thread on the block that the user
   assert.equal(newThreadOf(entry({ discussionId: undefined, blockId: 'b1' }), { t3: threads.t3 }, firsts), undefined);
 });
 
+test('with two threads on the block, the new thread is the one that started closest to the send', () => {
+  const threads = { t1: { comments: ['c1'] }, t2: { comments: ['c2'] } };
+  const firsts = { c1: comment('c1', ME, SENT + 1000), c2: comment('c2', ME, SENT + 30 * MINUTE) };
+  assert.equal(newThreadOf(entry({ discussionId: undefined, blockId: 'b1' }), threads, firsts), 't1');
+  assert.equal(newThreadOf(entry({ discussionId: undefined, blockId: 'b1', sentAt: SENT + 30 * MINUTE }), threads, firsts), 't2');
+});
+
 test('an entry shows after 3 days, and only with a known thread', () => {
   assert.equal(isDue(entry(), SENT + WAIT_MS - 1), false);
   assert.equal(isDue(entry(), SENT + WAIT_MS), true);
