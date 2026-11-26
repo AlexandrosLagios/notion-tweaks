@@ -331,11 +331,15 @@ export function postComment(target: Comment, ids = newIds()) {
 }
 
 // Runs in the main world of the Notion tab, so the function can use no outside values.
-function navigateInPlace(url: string, timeoutMs: number) {
+function navigateInPlace(url: string, timeoutMs: number, replace: boolean) {
   const target = new URL(url);
   const isSamePage = location.pathname.endsWith(target.pathname.split('/').pop()!);
   const titleBefore = document.title;
-  history.pushState(null, '', url);
+  if (replace) {
+    history.replaceState(null, '', url);
+  } else {
+    history.pushState(null, '', url);
+  }
   dispatchEvent(new PopStateEvent('popstate', { state: null }));
   if (!isSamePage) {
     setTimeout(() => {
@@ -346,7 +350,7 @@ function navigateInPlace(url: string, timeoutMs: number) {
   }
 }
 
-export async function openPageInTab(tabId: number, path: string) {
+export async function openPageInTab(tabId: number, path: string, replace = false) {
   const url = pageUrl(path);
   await chrome.tabs.update(tabId, { active: true });
   try {
@@ -354,7 +358,7 @@ export async function openPageInTab(tabId: number, path: string) {
       target: { tabId },
       world: 'MAIN',
       func: navigateInPlace,
-      args: [url, IN_PLACE_TIMEOUT_MS],
+      args: [url, IN_PLACE_TIMEOUT_MS, replace],
     });
   } catch {
     await chrome.tabs.update(tabId, { url });

@@ -128,7 +128,8 @@ function addCopyButton() {
 
 let lastPeekId: string | undefined;
 
-// Notion shows a peek with p=<id> in the URL, so the switch opens the same page in full instead.
+// Notion shows a peek with p=<id> in the URL, so the switch opens the same page in full instead. The redirect replaces
+// the history entry, so Back returns to the database view instead of to the peek.
 async function openPeekAsFullPage() {
   if (!isSwitchOn('open-full-page')) {
     return;
@@ -137,7 +138,7 @@ async function openPeekAsFullPage() {
   if (id && id !== lastPeekId) {
     chrome.runtime.sendMessage({ openPage: `/p/${id}` }).catch(console.error);
   }
-  lastPeekId = id ?? lastPeekId;
+  lastPeekId = id;
 }
 
 // The dialog lives in a shadow root, so the styles of Notion and of the dialog stay apart.
