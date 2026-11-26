@@ -23,6 +23,8 @@ const DIALOG_STYLE = `
   .actions button[value=schedule] { color: white; background: #2383e2; border-color: #2383e2; }
 `;
 
+const FOCUS_TIMEOUT_MS = 5000;
+const FOCUS_POLL_MS = 200;
 const COPY_CLASS = 'enhanced-notion-copy';
 const COPY_LABEL = 'Copy';
 const COPY_LABEL_MS = 2000;
@@ -301,6 +303,32 @@ function markPageWidth() {
 // The panel opens a page comment with d= in the URL, so the page comment bar stays visible for that comment.
 const markDiscussionLink = () =>
   document.documentElement.toggleAttribute('data-enhanced-notion-discussion-link', new URLSearchParams(location.search).has('d'));
+
+const compactId = (id: string) => id.replaceAll('-', '');
+
+// The panel opens the thread first, so the script waits for the reply box of the thread to render.
+function focusReply(discussionId: string) {
+  const deadline = Date.now() + FOCUS_TIMEOUT_MS;
+  const tryFocus = () => {
+    const box = [...document.querySelectorAll<HTMLElement>('.notion-discussion-input')].find((candidate) => {
+      const target = readTarget(candidate);
+      return target && 'discussionId' in target && compactId(target.discussionId) === compactId(discussionId);
+    });
+    const textbox = box?.querySelector<HTMLElement>('[role=textbox]');
+    if (textbox) {
+      textbox.focus();
+    } else if (Date.now() < deadline) {
+      setTimeout(tryFocus, FOCUS_POLL_MS);
+    }
+  };
+  tryFocus();
+}
+
+chrome.runtime.onMessage.addListener((message: { focusReply?: string }) => {
+  if (message.focusReply) {
+    focusReply(message.focusReply);
+  }
+});
 
 function scanPage() {
   addClockButtons();

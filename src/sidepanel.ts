@@ -229,6 +229,16 @@ async function changeArchivedState(items: Row[], groupName: string, archive: boo
   }
 }
 
+function openRow(item: Row, groupName: string) {
+  currentId = item.id;
+  if (item.unreadIds.length) {
+    handlers.onRead(item, groupName);
+  } else {
+    render();
+  }
+  return NotionTweaksApi.openPage(item.path);
+}
+
 const handlers: Handlers = {
   onSettings() {
     NotionTweaksSettings.openSettings().catch(console.error);
@@ -296,30 +306,22 @@ const handlers: Handlers = {
     }
   },
   onOpen(item, groupName) {
-    currentId = item.id;
-    if (item.unreadIds.length) {
-      handlers.onRead(item, groupName);
-    } else {
-      render();
-    }
-    NotionTweaksApi.openPage(item.path).catch(console.error);
+    openRow(item, groupName).catch(console.error);
   },
-  async onReplyLater(item) {
-    const reply = await NotionTweaksPanel.askReply(item.title);
-    if (!reply || !item.discussionId) {
-      return;
+  // The tab opens the thread, and then puts the caret in the Notion comment box of the thread.
+  async onReply(item, groupName) {
+    const tabId = await openRow(item, groupName);
+    if (tabId !== undefined && item.discussionId) {
+      chrome.tabs.sendMessage(tabId, { focusReply: item.discussionId }).catch(() => {});
     }
-    const entry: ScheduledComment = {
-      id: crypto.randomUUID(),
-      userId,
-      spaceId,
-      discussionId: item.discussionId,
-      title: item.title,
-      path: item.path,
-      status: NotionTweaksSchedule.STATUS.PENDING,
-      ...reply,
-    };
-    await chrome.runtime.sendMessage({ schedule: entry });
+  },
+  onEditComment(entry) {
+    NotionTweaksPanel.askSendAt(entry.title, async (sendAt) => {
+      const { error } = await chrome.runtime.sendMessage<unknown, { error?: string }>({
+        reschedule: { id: entry.id, sendAt },
+      });
+      return error;
+    });
   },
   // The worker is the only sender, so a comment never posts from two places.
   onSendNow(id) {

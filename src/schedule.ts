@@ -33,6 +33,11 @@ export const removeEntry = (list: ScheduledComment[], id: string) => list.filter
 export const withStatus = (list: ScheduledComment[], id: string, status: Status, error?: string) =>
   list.map((entry) => (entry.id === id ? { ...entry, status, error } : entry));
 
+export const withSendAt = (list: ScheduledComment[], id: string, sendAt: number) =>
+  list
+    .map((entry) => (entry.id === id ? { ...entry, sendAt, status: STATUS.PENDING, error: undefined } : entry))
+    .sort((a, b) => a.sendAt - b.sendAt);
+
 export const alarmName = (id: string) => `${ALARM_PREFIX}${id}`;
 
 export const idOfAlarm = (name: string) => (name.startsWith(ALARM_PREFIX) ? name.slice(ALARM_PREFIX.length) : undefined);

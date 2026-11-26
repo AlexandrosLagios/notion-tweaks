@@ -38,14 +38,10 @@ export interface Handlers {
   onMoveDatabase(item: Row, target: string): void;
   onRead(item: Row, groupName: string): void;
   onOpen(item: Row, groupName: string): void;
-  onReplyLater(item: Row): void;
+  onReply(item: Row, groupName: string): void;
   onSendNow(id: string): void;
   onCancelComment(id: string): void;
-}
-
-export interface Reply {
-  text: string;
-  sendAt: number;
+  onEditComment(entry: ScheduledComment): void;
 }
 
 type MoveOption = HTMLOptionElement & { isNewGroup?: boolean; onDatabase?: boolean };
@@ -55,7 +51,7 @@ const MIDDLE_BUTTON = 1;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
-const SCHEDULE_VALUE = 'schedule';
+const SAVE_VALUE = 'save';
 const FILTER_OPTIONS: { value: InboxType; label: string }[] = [
   { value: NotionTweaksApi.INBOX_TYPE.ALL, label: 'All' },
   { value: NotionTweaksApi.INBOX_TYPE.UNREAD, label: 'Unread' },
@@ -64,9 +60,6 @@ const collapsedGroups = new Set<string>();
 let isScheduledCollapsed = false;
 const root = document.getElementById('root')!;
 const newGroupDialog = document.getElementById('new-group') as HTMLDialogElement;
-const replyDialog = document.getElementById('reply-later') as HTMLDialogElement;
-const replyText = replyDialog.querySelector('textarea')!;
-const replyError = replyDialog.querySelector<HTMLElement>('.error')!;
 
 const { el } = NotionTweaksPicker;
 
@@ -136,51 +129,41 @@ function askGroupName() {
   });
 }
 
-const replyPicker = NotionTweaksPicker.createPicker(scheduleReply);
-replyDialog.querySelector('.picker-slot')!.replaceWith(replyPicker.element);
+const editDialog = document.getElementById('edit-time') as HTMLDialogElement;
+const editError = editDialog.querySelector<HTMLElement>('.error')!;
+let submitEdit = (_sendAt: number) => {};
+const editPicker = NotionTweaksPicker.createPicker((sendAt) => submitEdit(sendAt));
+editDialog.querySelector('.picker-slot')!.replaceWith(editPicker.element);
 document.head.append(el('style', { textContent: NotionTweaksPicker.PICKER_STYLE }));
-let replySendAt = 0;
 
-// A preset click and the Schedule button both end here, so both check the reply and the time.
-function scheduleReply(sendAt: number) {
-  const error = replyText.value.trim() ? NotionTweaksSchedule.sendAtError(sendAt, Date.now()) : 'Write a reply.';
-  replyError.textContent = error ?? '';
-  replyError.hidden = !error;
-  if (!error) {
-    replySendAt = sendAt;
-    replyDialog.close(SCHEDULE_VALUE);
-  }
-}
-
-replyDialog.querySelector('form')!.addEventListener('submit', (event) => {
-  if (event.submitter?.getAttribute('value') === SCHEDULE_VALUE) {
+editDialog.querySelector('form')!.addEventListener('submit', (event) => {
+  if (event.submitter?.getAttribute('value') === SAVE_VALUE) {
     event.preventDefault();
-    scheduleReply(replyPicker.chosen());
+    submitEdit(editPicker.chosen());
   }
 });
 
-export function askReply(title: string) {
-  replyDialog.querySelector('.dialog-title')!.textContent = title;
-  replyText.value = '';
-  replyPicker.reset(Date.now());
-  replyError.hidden = true;
-  replyDialog.returnValue = '';
-  replyDialog.showModal();
-  return new Promise<Reply | undefined>((resolve) => {
-    replyDialog.addEventListener(
-      'close',
-      () =>
-        resolve(replyDialog.returnValue === SCHEDULE_VALUE ? { text: replyText.value.trim(), sendAt: replySendAt } : undefined),
-      { once: true },
-    );
-  });
+// The dialog closes after the worker accepts the time, and shows the reason when the worker refuses it.
+export function askSendAt(title: string, save: (sendAt: number) => Promise<string | undefined>) {
+  editDialog.querySelector('.dialog-title')!.textContent = title;
+  editPicker.reset(Date.now());
+  editError.hidden = true;
+  submitEdit = async (sendAt) => {
+    const error = await save(sendAt);
+    editError.textContent = error ?? '';
+    editError.hidden = !error;
+    if (!error) {
+      editDialog.close();
+    }
+  };
+  editDialog.showModal();
 }
 
-function replyAction(item: Row, { onReplyLater }: Handlers) {
-  const button = el('button', { textContent: 'Reply later' });
+function replyAction(item: Row, groupName: string, { onReply }: Handlers) {
+  const button = el('button', { textContent: 'Reply', title: 'Open the thread, and write in the Notion comment box' });
   button.addEventListener('click', (event) => {
     if (!isRepeatClick(event)) {
-      onReplyLater(item);
+      onReply(item, groupName);
     }
   });
   return button;
@@ -299,7 +282,7 @@ function row(item: Row, groupName: string, view: PanelView & ReadyView, handlers
         ...(item.archived
           ? []
           : [flagAction(item, groupName, handlers), moveAction(item, groupName, view.groups, handlers)]),
-        ...(canReply ? [replyAction(item, handlers)] : []),
+        ...(canReply ? [replyAction(item, groupName, handlers)] : []),
       ),
     ),
     el('small', { textContent: sentence(item) }),
@@ -350,7 +333,7 @@ function scheduledStatus({ status, sendAt, error }: ScheduledComment) {
   return status === NotionTweaksSchedule.STATUS.FAILED ? `Not sent: ${error}` : `Sends ${sendTime(sendAt)}`;
 }
 
-function scheduledRow(entry: ScheduledComment, { onSendNow, onCancelComment }: Handlers) {
+function scheduledRow(entry: ScheduledComment, { onSendNow, onCancelComment, onEditComment }: Handlers) {
   const link = el('a', { href: NotionTweaksApi.pageUrl(entry.path), target: '_blank', textContent: entry.title });
   link.addEventListener('click', (event) => {
     event.preventDefault();
@@ -360,7 +343,9 @@ function scheduledRow(entry: ScheduledComment, { onSendNow, onCancelComment }: H
   cancel.addEventListener('click', () => onCancelComment(entry.id));
   const sendNow = el('button', { textContent: 'Send now' });
   sendNow.addEventListener('click', () => onSendNow(entry.id));
-  const actions = entry.status === NotionTweaksSchedule.STATUS.PENDING ? [cancel] : [sendNow, cancel];
+  const edit = el('button', { textContent: 'Edit', title: 'Change the send time' });
+  edit.addEventListener('click', () => onEditComment(entry));
+  const actions = entry.status === NotionTweaksSchedule.STATUS.PENDING ? [edit, cancel] : [sendNow, edit, cancel];
   return el(
     'li',
     { className: entry.status },
@@ -485,5 +470,5 @@ export const isBusy = () =>
   root.matches(':hover') ||
   newGroupDialog.open ||
   NotionTweaksSettings.isOpen() ||
-  replyDialog.open ||
+  editDialog.open ||
   (document.hasFocus() && document.activeElement instanceof HTMLSelectElement);

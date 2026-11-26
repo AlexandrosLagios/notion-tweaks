@@ -43,6 +43,15 @@ async function schedule(entry: ScheduledComment) {
   return { error };
 }
 
+async function reschedule({ id, sendAt }: { id: string; sendAt: number }) {
+  const error = NotionTweaksSchedule.sendAtError(sendAt, Date.now());
+  if (!error) {
+    await saveSchedule(NotionTweaksSchedule.withSendAt(await readSchedule(), id, sendAt));
+    await chrome.alarms.create(NotionTweaksSchedule.alarmName(id), { when: sendAt });
+  }
+  return { error };
+}
+
 async function send(id: string, onlyIfOnTime: boolean) {
   const list = await readSchedule();
   const entry = list.find((candidate) => candidate.id === id);
@@ -100,7 +109,7 @@ chrome.alarms.onAlarm.addListener(async ({ name }) => {
 });
 
 // The panel and the comment box button add entries here, so the worker is the only writer of a new entry.
-chrome.runtime.onMessage.addListener((message: { sendNow?: string; schedule?: ScheduledComment; openPage?: string }, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: { sendNow?: string; schedule?: ScheduledComment; reschedule?: { id: string; sendAt: number }; openPage?: string }, sender, sendResponse) => {
   if (message.openPage && sender.tab?.id !== undefined) {
     NotionTweaksApi.openPageInTab(sender.tab.id, message.openPage, true).catch(console.error);
   }
@@ -110,6 +119,11 @@ chrome.runtime.onMessage.addListener((message: { sendNow?: string; schedule?: Sc
   if (message.schedule) {
     const entry = message.schedule;
     serialize(() => schedule(entry)).then(sendResponse, (error: Error) => sendResponse({ error: error.message }));
+    return true;
+  }
+  if (message.reschedule) {
+    const change = message.reschedule;
+    serialize(() => reschedule(change)).then(sendResponse, (error: Error) => sendResponse({ error: error.message }));
     return true;
   }
   return undefined;

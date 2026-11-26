@@ -7,6 +7,7 @@ import {
   addEntry,
   removeEntry,
   withStatus,
+  withSendAt,
   alarmName,
   idOfAlarm,
   isOverdue,
@@ -115,4 +116,16 @@ test('presets leave out next Monday on a Sunday, because tomorrow morning is the
 
 test('next Monday from a Saturday is 2 days later', () => {
   assert.equal(presets(at(14, 10)).at(-1)!.sendAt, at(16, 9));
+});
+
+test('a new send time makes a missed or failed entry pending again, and keeps the list in time order', () => {
+  const list = [entry('a', NOW + DAY), entry('b', NOW + 2 * DAY, STATUS.FAILED)];
+  const changed = withSendAt(list, 'b', NOW + DAY / 2);
+  assert.deepEqual(
+    changed.map(({ id, sendAt, status, error }) => ({ id, sendAt, status, error })),
+    [
+      { id: 'b', sendAt: NOW + DAY / 2, status: STATUS.PENDING, error: undefined },
+      { id: 'a', sendAt: NOW + DAY, status: STATUS.PENDING, error: undefined },
+    ],
+  );
 });
