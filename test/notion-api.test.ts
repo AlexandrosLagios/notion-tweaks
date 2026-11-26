@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spacesOf, postComment, seenRecordIdOf } from '../src/notion-api.ts';
+import { spacesOf, postComment, seenRecordIdOf, loadRecords } from '../src/notion-api.ts';
 import captures from './fixtures/comment-requests.json' with { type: 'json' };
 
 const space = (name: string) => ({ spaceId: 'x', value: { value: { name }, role: 'editor' } });
@@ -182,6 +182,40 @@ test('a refused request carries the reason that Notion gives', async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ name: 'ValidationError', message: 'Invalid input.' }), { status: 400 });
   try {
     await assert.rejects(postComment({ userId: USER_ID, spaceId: 's1', discussionId: 'd1', text: 'x' }), /HTTP 400: Invalid input\./);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('loadRecords reads records with the account headers, and returns the values by id', async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init: init! });
+    return new Response(JSON.stringify({ recordMap: { discussion: { d1: { value: { value: { id: 'd1', resolved: true } } } } } }));
+  };
+  try {
+    const records = await loadRecords(USER_ID, 's1', 'discussion', ['d1']);
+    assert.deepEqual(records, { d1: { id: 'd1', resolved: true } });
+    assert.equal(calls[0].url, 'https://app.notion.com/api/v3/syncRecordValuesMain');
+    assert.deepEqual(JSON.parse(calls[0].init.body as string), {
+      requests: [{ pointer: { table: 'discussion', id: 'd1', spaceId: 's1' }, version: -1 }],
+    });
+    assert.equal((calls[0].init.headers as Record<string, string>)['x-notion-active-user-header'], USER_ID);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('loadRecords sends no request for an empty list', async () => {
+  assert.deepEqual(await loadRecords(USER_ID, 's1', 'comment', []), {});
+});
+
+test('postComment resolves with the id of the thread', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{}');
+  try {
+    assert.equal(await postComment({ userId: USER_ID, spaceId: 's1', discussionId: 'd1', text: 'x' }), 'd1');
   } finally {
     globalThis.fetch = realFetch;
   }

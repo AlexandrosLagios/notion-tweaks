@@ -3,10 +3,14 @@ import * as NotionTweaksGrouping from './grouping.ts';
 import * as NotionTweaksPanel from './panel.ts';
 import * as NotionTweaksSchedule from './schedule.ts';
 import * as NotionTweaksSettings from './settings-view.ts';
+import * as NotionTweaksWaiting from './waiting.ts';
+import * as NotionTweaksEnhancements from './enhancements.ts';
 import type { InboxType, Space } from './notion-api.ts';
 import type { Group, Row, Rule } from './grouping.ts';
 import type { Handlers, View } from './panel.ts';
 import type { ScheduledComment } from './schedule.ts';
+import type { WaitingEntry } from './waiting.ts';
+import type { Settings } from './enhancements.ts';
 
 interface SpacesOfUser {
   userId: string | undefined;
@@ -47,12 +51,19 @@ let rules: Rule[] = [];
 let movedRows: Record<string, Row> = {};
 let listIsStale = false;
 let scheduled: ScheduledComment[] = [];
+let waiting: WaitingEntry[] = [];
+let settings: Settings = {};
 
 const spacesOfUser = () => (spaces.userId === userId ? spaces.list : []);
 
+const dueWaiting = () =>
+  NotionTweaksEnhancements.isOn(settings, 'waiting-for-reply')
+    ? waiting.filter((entry) => NotionTweaksWaiting.isDue(entry, Date.now()))
+    : [];
+
 const render = () =>
   NotionTweaksPanel.render(
-    { ...view, inboxType, unreadCount, currentId, spaces: spacesOfUser(), spaceId, scheduled },
+    { ...view, inboxType, unreadCount, currentId, spaces: spacesOfUser(), spaceId, scheduled, waiting: dueWaiting() },
     handlers,
   );
 
@@ -255,6 +266,9 @@ function openRow(item: Row, groupName: string) {
 }
 
 const handlers: Handlers = {
+  onStopWaiting(id) {
+    chrome.runtime.sendMessage({ stopWaiting: id }).catch(console.error);
+  },
   onSettings() {
     NotionTweaksSettings.openSettings().catch(console.error);
   },
@@ -353,9 +367,22 @@ chrome.storage.session.onChanged.addListener(({ unreadCount: change }) => {
     showUnreadCount(change.newValue as number | undefined);
   }
 });
-chrome.storage.local.onChanged.addListener(({ [NotionTweaksSchedule.SCHEDULE_KEY]: change }) => {
+chrome.storage.local.onChanged.addListener(
+  ({ [NotionTweaksSchedule.SCHEDULE_KEY]: scheduleChange, [NotionTweaksWaiting.WAITING_KEY]: waitingChange }) => {
+    if (scheduleChange) {
+      scheduled = (scheduleChange.newValue as ScheduledComment[] | undefined) ?? [];
+    }
+    if (waitingChange) {
+      waiting = (waitingChange.newValue as WaitingEntry[] | undefined) ?? [];
+    }
+    if (scheduleChange || waitingChange) {
+      render();
+    }
+  },
+);
+chrome.storage.sync.onChanged.addListener(({ [NotionTweaksEnhancements.SETTINGS_KEY]: change }) => {
   if (change) {
-    scheduled = (change.newValue as ScheduledComment[] | undefined) ?? [];
+    settings = (change.newValue as Settings | undefined) ?? {};
     render();
   }
 });
@@ -366,13 +393,17 @@ Promise.all([
   chrome.storage.local.get<{ inboxType?: InboxType; flaggedRows?: Record<string, Row> }>(['inboxType', 'flaggedRows']),
   chrome.storage.sync.get<{ rulesText?: string }>('rulesText'),
   NotionTweaksSchedule.readSchedule(),
+  NotionTweaksWaiting.readWaiting(),
+  NotionTweaksEnhancements.readSettings().catch(() => ({})),
   chrome.storage.session.get<{ lastList?: LastList; spaces?: SpacesOfUser; unreadCount?: number }>([
     'lastList',
     'spaces',
     'unreadCount',
   ]),
-]).then(([stored, synced, storedSchedule, session]) => {
+]).then(([stored, synced, storedSchedule, storedWaiting, storedSettings, session]) => {
   scheduled = storedSchedule;
+  waiting = storedWaiting;
+  settings = storedSettings;
   inboxType = stored.inboxType ?? inboxType;
   movedRows = stored.flaggedRows ?? movedRows;
   rules = NotionTweaksGrouping.parseRules(synced.rulesText ?? '');

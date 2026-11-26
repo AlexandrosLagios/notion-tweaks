@@ -34,7 +34,7 @@ class NotionDownError extends Error {
   }
 }
 
-class SignedOutError extends Error {
+export class SignedOutError extends Error {
   constructor() {
     super('Sign in to Notion.');
   }
@@ -258,10 +258,30 @@ const newIds = (): Ids => ({
   now: Date.now(),
 });
 
+const accountHeaders = (userId: string, spaceId: string) => ({
+  'x-notion-space-id': spaceId,
+  ...(userId === ANY_USER ? {} : { 'x-notion-active-user-header': userId }),
+});
+
+// The record API of the Notion web client. The values come back wrapped twice, with the role of the user around them.
+export async function loadRecords(userId: string, spaceId: string, table: string, ids: string[]): Promise<Record<string, any>> {
+  if (!ids.length) {
+    return {};
+  }
+  const { recordMap } = await post(
+    'syncRecordValuesMain',
+    { requests: ids.map((id) => ({ pointer: { table, id, spaceId }, version: -1 })) },
+    { headers: accountHeaders(userId, spaceId) },
+  );
+  return Object.fromEntries(
+    Object.entries(recordMap?.[table] ?? {}).map(([id, record]: [string, any]) => [id, record?.value?.value ?? record?.value]),
+  );
+}
+
 // The same operations as the Notion web client. Notion refuses a reply without the follow update in a thread
 // that the user does not follow, and an unknown account has no seen record id.
 // ponytail: a quoted comment has no highlight in the block text, because Notion writes the highlight as a CRDT operation.
-export function postComment(target: Comment, ids = newIds()) {
+export async function postComment(target: Comment, ids = newIds()) {
   const { userId, spaceId, text } = target;
   const { requestId, transactionId, commentId, now } = ids;
   const isReply = 'discussionId' in target;
@@ -318,16 +338,10 @@ export function postComment(target: Comment, ids = newIds()) {
       { pointer: comment, path: [], command: 'update', args: createdBy },
     );
   }
-  return post(
-    'saveTransactionsFanout',
-    { requestId, transactions: [{ id: transactionId, spaceId, operations }] },
-    {
-      headers: {
-        'x-notion-space-id': spaceId,
-        ...(userId === ANY_USER ? {} : { 'x-notion-active-user-header': userId }),
-      },
-    },
-  );
+  await post('saveTransactionsFanout', { requestId, transactions: [{ id: transactionId, spaceId, operations }] }, {
+    headers: accountHeaders(userId, spaceId),
+  });
+  return discussionId;
 }
 
 // Runs in the main world of the Notion tab, so the function can use no outside values.

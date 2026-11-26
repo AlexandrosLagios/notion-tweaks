@@ -5,6 +5,7 @@ import type { ScheduledComment } from './schedule.ts';
 type Picker = typeof import('./picker.ts');
 type PageTools = typeof import('./page-tools.ts');
 type Enhancements = typeof import('./enhancements.ts');
+type Waiting = typeof import('./waiting.ts');
 
 const READ_EVENT = 'enhanced-notion:read-target';
 const BUTTON_CLASS = 'enhanced-notion-send-later';
@@ -57,6 +58,9 @@ const loadPageTools = () => (pageToolsModule ??= import(chrome.runtime.getURL('s
 
 let enhancementsModule: Promise<Enhancements> | undefined;
 const loadEnhancements = () => (enhancementsModule ??= import(chrome.runtime.getURL('src/enhancements.js')));
+
+let waitingModule: Promise<Waiting> | undefined;
+const loadWaiting = () => (waitingModule ??= import(chrome.runtime.getURL('src/waiting.js')));
 
 interface MenuItem {
   label: string;
@@ -377,6 +381,51 @@ chrome.runtime.onMessage.addListener((message: { focusReply?: string }) => {
     focusReply(message.focusReply);
   }
 });
+
+// Notion clears the draft after a send, so the script reads the draft in the capture phase, before Notion handles the event.
+function trackSend(box: HTMLElement) {
+  if (!isSwitchOn('waiting-for-reply')) {
+    return;
+  }
+  const comment = readTarget(box);
+  if (!comment?.richText) {
+    return;
+  }
+  loadWaiting()
+    .then(({ mentionsOthers }) => {
+      if (!mentionsOthers(comment.richText, comment.userId)) {
+        return;
+      }
+      const { userId, spaceId, text } = comment;
+      const thread = 'discussionId' in comment ? { discussionId: comment.discussionId } : { blockId: comment.blockId };
+      const track = { id: crypto.randomUUID(), userId, spaceId, sentAt: Date.now(), title: pageTitle(), path: pagePath(comment), text, ...thread };
+      return chrome.runtime.sendMessage({ track });
+    })
+    .catch(console.error);
+}
+
+document.addEventListener(
+  'click',
+  ({ target }) => {
+    const box = (target as Element).closest?.<HTMLElement>('.notion-discussion-input');
+    const buttons = box?.querySelectorAll('[role=button]');
+    if (box && buttons?.length && buttons[buttons.length - 1].contains(target as Node)) {
+      trackSend(box);
+    }
+  },
+  true,
+);
+
+document.addEventListener(
+  'keydown',
+  (event) => {
+    const box = (event.target as Element).closest?.<HTMLElement>('.notion-discussion-input');
+    if (box && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      trackSend(box);
+    }
+  },
+  true,
+);
 
 function scanPage() {
   addClockButtons();

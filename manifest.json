@@ -14,5 +14,5 @@
     { "matches": ["https://app.notion.com/*"], "js": ["src/content-main.js"], "world": "MAIN" },
     { "matches": ["https://app.notion.com/*"], "js": ["src/content.js"] }
   ],
-  "web_accessible_resources": [{ "resources": ["src/picker.js", "src/schedule.js", "src/enhancements.js", "src/page-tools.js"], "matches": ["https://app.notion.com/*"] }]
+  "web_accessible_resources": [{ "resources": ["src/picker.js", "src/schedule.js", "src/enhancements.js", "src/page-tools.js", "src/waiting.js"], "matches": ["https://app.notion.com/*"] }]
 }

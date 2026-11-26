@@ -6,6 +6,7 @@ import * as NotionTweaksSettings from './settings-view.ts';
 import type { InboxType, Space } from './notion-api.ts';
 import type { Group, Row } from './grouping.ts';
 import type { ScheduledComment } from './schedule.ts';
+import type { WaitingEntry } from './waiting.ts';
 
 export interface ReadyView {
   status: 'ready';
@@ -24,6 +25,7 @@ type PanelView = View & {
   spaces: Space[];
   spaceId?: string;
   scheduled: ScheduledComment[];
+  waiting: WaitingEntry[];
 };
 
 export interface Handlers {
@@ -42,6 +44,7 @@ export interface Handlers {
   onSendNow(id: string): void;
   onCancelComment(id: string): void;
   onEditComment(entry: ScheduledComment): void;
+  onStopWaiting(id: string): void;
 }
 
 type MoveOption = HTMLOptionElement & { isNewGroup?: boolean; onDatabase?: boolean };
@@ -371,6 +374,41 @@ function scheduledSection(scheduled: ScheduledComment[], handlers: Handlers) {
   return [details];
 }
 
+let isWaitingCollapsed = false;
+
+function waitingRow(entry: WaitingEntry, { onStopWaiting }: Handlers) {
+  const link = el('a', { href: NotionTweaksApi.pageUrl(entry.path), target: '_blank', textContent: entry.title });
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    NotionTweaksApi.openPage(entry.path).catch(console.error);
+  });
+  const stop = el('button', { textContent: 'Stop', title: 'Stop waiting for a reply in this thread' });
+  stop.addEventListener('click', () => onStopWaiting(entry.id));
+  return el(
+    'li',
+    {},
+    el('div', { className: 'row' }, link, el('div', { className: 'row-actions' }, stop)),
+    el('small', { textContent: `Sent ${age(entry.sentAt)} ago, no reply yet` }),
+    el('p', { className: 'preview', textContent: entry.text }),
+  );
+}
+
+function waitingSection(waiting: WaitingEntry[], handlers: Handlers) {
+  if (!waiting.length) {
+    return [];
+  }
+  const details = el(
+    'details',
+    { open: !isWaitingCollapsed, className: 'waiting' },
+    el('summary', {}, el('span', { textContent: 'Waiting for a reply' }), el('span', { className: 'count', textContent: String(waiting.length) })),
+    el('ul', {}, ...waiting.map((entry) => waitingRow(entry, handlers))),
+  );
+  details.addEventListener('toggle', () => {
+    isWaitingCollapsed = !details.open;
+  });
+  return [details];
+}
+
 function body(view: PanelView, handlers: Handlers) {
   if (view.status === 'loading') {
     return [el('p', { textContent: 'Loading…' })];
@@ -444,6 +482,7 @@ export function render(view: PanelView, handlers: Handlers) {
       settings,
     ),
     ...scheduledSection(view.scheduled, handlers),
+    ...waitingSection(view.waiting, handlers),
     ...body(view, handlers),
   );
   root.replaceChildren(panel);
