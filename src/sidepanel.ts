@@ -339,9 +339,13 @@ const handlers: Handlers = {
   },
   // The tab opens the thread, and then puts the caret in the Notion comment box of the thread.
   async onReply(item, groupName) {
-    const tabId = await openRow(item, groupName);
-    if (tabId !== undefined && item.discussionId) {
-      await sendFocusReply(tabId, item.discussionId);
+    try {
+      const tabId = await openRow(item, groupName);
+      if (tabId !== undefined && item.discussionId) {
+        await sendFocusReply(tabId, item.discussionId);
+      }
+    } catch (error) {
+      console.error(error);
     }
   },
   onEditComment(entry) {
@@ -394,7 +398,7 @@ Promise.all([
   chrome.storage.sync.get<{ rulesText?: string }>('rulesText'),
   NotionTweaksSchedule.readSchedule(),
   NotionTweaksWaiting.readWaiting(),
-  NotionTweaksEnhancements.readSettings().catch(() => ({})),
+  NotionTweaksEnhancements.readSettings(),
   chrome.storage.session.get<{ lastList?: LastList; spaces?: SpacesOfUser; unreadCount?: number }>([
     'lastList',
     'spaces',

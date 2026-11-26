@@ -9,6 +9,8 @@ import {
   newThreadOf,
   isDue,
   addWaiting,
+  isExpired,
+  mergeChecked,
   pathWithThread,
 } from '../src/waiting.ts';
 import type { WaitingEntry, ThreadComment } from '../src/waiting.ts';
@@ -68,7 +70,7 @@ test('a deleted comment of another user does not answer the thread', () => {
   assert.equal(threadState(entry(), { comments: ['c2', 'c3'] }, comments, SENT + WAIT_MS), STATE.WAITING);
 });
 
-test('the new thread of the user is the newest thread on the block that the user started at the send', () => {
+test('the new thread of the user is the thread on the block that the user started closest to the send', () => {
   const threads = { t1: { comments: ['c1'] }, t2: { comments: ['c2'] }, t3: { comments: ['c3'] } };
   const firsts = {
     c1: comment('c1', ME, SENT - 60 * MINUTE),
@@ -101,4 +103,32 @@ test('a second send in the same thread replaces the first entry', () => {
 test('the path of an entry opens its thread', () => {
   assert.equal(pathWithThread('/p/page', THREAD), `/p/page?d=${THREAD.replaceAll('-', '')}`);
   assert.equal(pathWithThread('/p/page?d=abc', THREAD), '/p/page?d=abc');
+});
+
+test('an entry expires after exactly 30 days, not at 30 days', () => {
+  assert.equal(isExpired(entry(), SENT + EXPIRE_MS), false);
+  assert.equal(isExpired(entry(), SENT + EXPIRE_MS + 1), true);
+});
+
+test('the merge of a check keeps an entry that was added during the check', () => {
+  const checked = [entry({ id: 'w1' })];
+  const added = entry({ id: 'w2', discussionId: 'd1a00000-0000-4000-8000-000000000002' });
+  assert.deepEqual(mergeChecked(checked, checked, [...checked, added]).map(({ id }) => id), ['w1', 'w2']);
+});
+
+test('the merge of a check drops an entry that the user stopped during the check', () => {
+  const checked = [entry({ id: 'w1' })];
+  assert.deepEqual(mergeChecked(checked, checked, []), []);
+});
+
+test('the merge of a check drops an entry that the check removed, and keeps the changes of the check', () => {
+  const checked = [entry({ id: 'w1' }), entry({ id: 'w2', discussionId: 'd1a00000-0000-4000-8000-000000000002' })];
+  const updated = { ...checked[0], path: '/p/page?d=abc' };
+  assert.deepEqual(mergeChecked(checked, [updated], checked), [updated]);
+});
+
+test('the merge of a check collapses two entries of the same thread to the later one', () => {
+  const checked = [entry({ id: 'w1' })];
+  const later = entry({ id: 'w2', sentAt: SENT + MINUTE });
+  assert.deepEqual(mergeChecked(checked, checked, [...checked, later]).map(({ id }) => id), ['w2']);
 });

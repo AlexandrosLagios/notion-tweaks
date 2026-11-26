@@ -388,7 +388,7 @@ function waitingRow(entry: WaitingEntry, { onStopWaiting }: Handlers) {
     'li',
     {},
     el('div', { className: 'row' }, link, el('div', { className: 'row-actions' }, stop)),
-    el('small', { textContent: `Sent ${age(entry.sentAt)} ago, no reply yet` }),
+    el('small', { textContent: `Sent ${Math.floor((Date.now() - entry.sentAt) / DAY_MS)} days ago, no reply yet` }),
     el('p', { className: 'preview', textContent: entry.text }),
   );
 }

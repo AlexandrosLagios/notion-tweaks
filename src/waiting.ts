@@ -95,6 +95,15 @@ export const addWaiting = (list: WaitingEntry[], entry: WaitingEntry) => [
   entry,
 ];
 
+export const isExpired = (entry: WaitingEntry, now: number) => now - entry.sentAt > EXPIRE_MS;
+
+export function mergeChecked(checked: WaitingEntry[], kept: WaitingEntry[], current: WaitingEntry[]) {
+  const currentIds = new Set(current.map(({ id }) => id));
+  const checkedIds = new Set(checked.map(({ id }) => id));
+  const merged = [...kept.filter(({ id }) => currentIds.has(id)), ...current.filter(({ id }) => !checkedIds.has(id))];
+  return merged.reduce(addWaiting, [] as WaitingEntry[]);
+}
+
 export const pathWithThread = (path: string, discussionId: string) =>
   path.includes('?d=') ? path : `${path.split('?')[0]}?d=${discussionId.replaceAll('-', '')}`;
 

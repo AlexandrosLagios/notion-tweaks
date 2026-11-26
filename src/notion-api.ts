@@ -127,7 +127,7 @@ export async function updateUnreadCount(spaceId: string) {
   try {
     const [count, settings] = await Promise.all([
       loadUnreadCount(spaceId),
-      NotionTweaksEnhancements.readSettings().catch(() => ({})),
+      NotionTweaksEnhancements.readSettings(),
     ]);
     const onIcon = NotionTweaksEnhancements.isOn(settings, 'toolbar-count');
     await Promise.all([
@@ -369,7 +369,9 @@ function navigateInPlace(url: string, timeoutMs: number, replace: boolean) {
 
 export async function openPageInTab(tabId: number, path: string, replace = false) {
   const url = pageUrl(path);
-  await chrome.tabs.update(tabId, { active: true });
+  if (!replace) {
+    await chrome.tabs.update(tabId, { active: true });
+  }
   try {
     await chrome.scripting.executeScript({
       target: { tabId },

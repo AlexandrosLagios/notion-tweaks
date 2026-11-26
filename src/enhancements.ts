@@ -38,8 +38,13 @@ export function withSwitch(settings: Settings, id: EnhancementId, on: boolean): 
 }
 
 // The only Chrome calls of this module, so the tests run the rest without Chrome.
-export const readSettings = async () =>
-  (await chrome.storage.sync.get<{ [SETTINGS_KEY]?: Settings }>(SETTINGS_KEY))[SETTINGS_KEY] ?? {};
+export const readSettings = async (): Promise<Settings> => {
+  try {
+    return (await chrome.storage.sync.get<{ [SETTINGS_KEY]?: Settings }>(SETTINGS_KEY))[SETTINGS_KEY] ?? {};
+  } catch {
+    return {};
+  }
+};
 
 export const readSnippets = async () =>
   (await chrome.storage.sync.get<{ [SNIPPETS_KEY]?: string[] }>(SNIPPETS_KEY))[SNIPPETS_KEY] ?? [];

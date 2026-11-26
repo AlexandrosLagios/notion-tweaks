@@ -67,6 +67,8 @@ interface MenuItem {
   run(): void;
 }
 
+const MENU_MARGIN_PX = 8;
+const MENU_GAP_PX = 4;
 let menu: HTMLDivElement | undefined;
 
 // One menu at a time, in a shadow root, so the styles of Notion and of the menu stay apart. The menu buttons keep
@@ -94,9 +96,14 @@ function showMenu(anchor: HTMLElement, items: MenuItem[], note?: string) {
     }),
     ...(note ? [Object.assign(document.createElement('p'), { textContent: note })] : []),
   );
-  const { left, bottom } = anchor.getBoundingClientRect();
-  Object.assign(shown.style, { position: 'fixed', inset: 'auto', left: `${left}px`, top: `${bottom + 4}px` });
+  const { left, top, bottom } = anchor.getBoundingClientRect();
+  Object.assign(shown.style, { position: 'fixed', inset: 'auto', left: `${left}px`, top: `${bottom + MENU_GAP_PX}px` });
   shown.showPopover();
+  const { width, height } = shown.getBoundingClientRect();
+  Object.assign(shown.style, {
+    left: `${Math.min(Math.max(MENU_MARGIN_PX, left), innerWidth - width - MENU_MARGIN_PX)}px`,
+    top: `${bottom + MENU_GAP_PX + height > innerHeight ? top - height - MENU_GAP_PX : bottom + MENU_GAP_PX}px`,
+  });
 }
 
 function copyText(button: HTMLButtonElement, text: string) {
@@ -293,7 +300,7 @@ function insertSnippet(box: HTMLElement, button: HTMLButtonElement, text: string
   textbox?.focus();
   if (!textbox || !document.execCommand('insertText', false, text)) {
     navigator.clipboard.writeText(text).catch(console.error);
-    showMenu(button, [], 'Copied, paste with Cmd+V.');
+    showMenu(button, [], 'Copied. Paste it with Cmd+V or Ctrl+V.');
   }
 }
 
@@ -367,18 +374,18 @@ function focusReply(discussionId: string) {
       return target && 'discussionId' in target && compactId(target.discussionId) === compactId(discussionId);
     });
     const textbox = box?.querySelector<HTMLElement>('[role=textbox]');
-    if (textbox) {
-      textbox.focus();
-    } else if (Date.now() < deadline) {
+    textbox?.focus();
+    if (document.activeElement !== textbox && Date.now() < deadline) {
       setTimeout(tryFocus, FOCUS_POLL_MS);
     }
   };
   tryFocus();
 }
 
-chrome.runtime.onMessage.addListener((message: { focusReply?: string }) => {
+chrome.runtime.onMessage.addListener((message: { focusReply?: string }, _sender, sendResponse) => {
   if (message.focusReply) {
     focusReply(message.focusReply);
+    sendResponse(true);
   }
 });
 
@@ -435,6 +442,8 @@ function scanPage() {
   openPeekAsFullPage().catch(console.error);
 }
 
+const TOOLTIP_ATTRIBUTE = 'data-enhanced-notion-title';
+
 // The browser shows the title of an element as a tooltip, so a cut cell shows its full text on hover.
 document.addEventListener('mouseover', ({ target }) => {
   if (!isSwitchOn('cell-tooltips') || !(target instanceof HTMLElement) || !target.closest('.notion-table-view-cell')) {
@@ -442,7 +451,10 @@ document.addEventListener('mouseover', ({ target }) => {
   }
   for (let node: HTMLElement | null = target; node && !node.classList.contains('notion-table-view-cell'); node = node.parentElement) {
     if (node.scrollWidth > node.clientWidth) {
-      node.title ||= node.textContent?.trim() ?? '';
+      if (!node.title || node.hasAttribute(TOOLTIP_ATTRIBUTE)) {
+        node.title = node.textContent?.trim() ?? '';
+        node.setAttribute(TOOLTIP_ATTRIBUTE, '');
+      }
       return;
     }
   }

@@ -33,7 +33,7 @@ async function showSwitches() {
     chrome.runtime.getURL('src/enhancements.js')
   );
   const show = async () => {
-    document.documentElement.dataset.enhancedNotionOn = switchesOn(await readSettings().catch(() => ({}))).join(' ');
+    document.documentElement.dataset.enhancedNotionOn = switchesOn(await readSettings()).join(' ');
   };
   await show();
   chrome.storage.sync.onChanged.addListener((changes) => {

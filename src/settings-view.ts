@@ -9,9 +9,16 @@ const snippetList = dialog.querySelector('.snippets')!;
 const snippetError = dialog.querySelector<HTMLElement>('.snippet-error')!;
 
 // Each change starts from the stored settings, so a change from Chrome sync or from a second panel stays.
-async function setSwitch(id: EnhancementId, on: boolean) {
-  const settings = await NotionTweaksEnhancements.readSettings();
-  await chrome.storage.sync.set({ [SETTINGS_KEY]: NotionTweaksEnhancements.withSwitch(settings, id, on) });
+let switchWrites: Promise<unknown> = Promise.resolve();
+
+// The writes run one after another, so a quick second toggle reads the result of the first.
+function setSwitch(id: EnhancementId, on: boolean) {
+  const write = switchWrites.then(async () => {
+    const settings = await NotionTweaksEnhancements.readSettings();
+    await chrome.storage.sync.set({ [SETTINGS_KEY]: NotionTweaksEnhancements.withSwitch(settings, id, on) });
+  });
+  switchWrites = write.catch(() => undefined);
+  return write;
 }
 
 function switchField(id: EnhancementId, label: string, on: boolean) {
@@ -43,6 +50,8 @@ function snippetField(text: string) {
   });
   return field;
 }
+
+dialog.addEventListener('close', saveSnippets);
 
 dialog.querySelector('.add-snippet')!.addEventListener('click', () => {
   const field = snippetField('');

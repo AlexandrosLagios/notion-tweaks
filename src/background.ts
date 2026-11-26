@@ -40,7 +40,7 @@ function serialize<T>(task: () => Promise<T>) {
 }
 
 const isSwitchOn = async (id: Parameters<typeof NotionTweaksEnhancements.isOn>[1]) =>
-  NotionTweaksEnhancements.isOn(await NotionTweaksEnhancements.readSettings().catch(() => ({})), id);
+  NotionTweaksEnhancements.isOn(await NotionTweaksEnhancements.readSettings(), id);
 
 const track = (entry: WaitingEntry) =>
   serialize(async () => {
@@ -82,7 +82,15 @@ async function checkWaiting() {
   }
   const checked = await NotionTweaksWaiting.readWaiting();
   const kept: WaitingEntry[] = [];
+  const signedOut = new Set<string>();
   for (const entry of checked) {
+    if (NotionTweaksWaiting.isExpired(entry, Date.now())) {
+      continue;
+    }
+    if (signedOut.has(entry.userId)) {
+      kept.push(entry);
+      continue;
+    }
     try {
       const result = await checkEntry(entry);
       if (result) {
@@ -90,18 +98,14 @@ async function checkWaiting() {
       }
     } catch (error) {
       if (error instanceof NotionTweaksApi.SignedOutError) {
-        return;
+        signedOut.add(entry.userId);
       }
       kept.push(entry);
     }
   }
-  await serialize(async () => {
-    const current = await NotionTweaksWaiting.readWaiting();
-    const currentIds = new Set(current.map(({ id }) => id));
-    const checkedIds = new Set(checked.map(({ id }) => id));
-    const merged = [...kept.filter(({ id }) => currentIds.has(id)), ...current.filter(({ id }) => !checkedIds.has(id))];
-    await NotionTweaksWaiting.saveWaiting(merged.reduce(NotionTweaksWaiting.addWaiting, [] as WaitingEntry[]));
-  });
+  await serialize(async () =>
+    NotionTweaksWaiting.saveWaiting(NotionTweaksWaiting.mergeChecked(checked, kept, await NotionTweaksWaiting.readWaiting())),
+  );
 }
 
 const enqueueSend = (id: string, onlyIfOnTime: boolean) => serialize(() => send(id, onlyIfOnTime)).catch(console.error);

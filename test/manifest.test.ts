@@ -23,19 +23,8 @@ test('the manifest asks for the same permissions as before, because a new permis
   assert.deepEqual(manifest.host_permissions, ['https://app.notion.com/*']);
 });
 
-test('each module that a Notion page loads at run time is web accessible', () => {
-  const resources = manifest.web_accessible_resources.flatMap(({ resources }) => resources);
-  ['src/picker.js', 'src/schedule.js', 'src/enhancements.js', 'src/page-tools.js', 'src/waiting.js'].forEach((file) =>
-    assert.equal(resources.includes(file), true, file),
-  );
-});
-
 test('the manifest points the side panel at a page that exists', () => {
   assert.equal(existsSync(path.join(import.meta.dirname, '..', manifest.side_panel.default_path)), true);
-});
-
-test('the manifest asks for no cookies permission, because the Chrome Web Store reviews that permission as sensitive', () => {
-  assert.equal(manifest.permissions.includes('cookies'), false);
 });
 
 test('the manifest points at icons that exist', () => {
@@ -50,10 +39,6 @@ test('the manifest name is Enhanced Notion, which does not start with the Notion
 
 test('the manifest description fits the 132 characters of the Chrome Web Store summary', () => {
   assert.equal(manifest.description.length <= 132, true, `${manifest.description.length} characters`);
-});
-
-test('the manifest asks only for permissions without an install warning, so an update keeps the extension turned on', () => {
-  assert.deepEqual([...manifest.permissions].sort(), ['alarms', 'scripting', 'sidePanel', 'storage']);
 });
 
 test('the manifest exposes to Notion only the modules that the content scripts load', () => {
