@@ -62,6 +62,7 @@
       #settings legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
       #settings label { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-weight: 400; cursor: pointer; }
       #settings input[type=checkbox] { width: auto; margin: 0; }
+      #settings .hint { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
       #settings .snippet { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
       #settings .snippet textarea { flex: 1; margin: 0; }
       .waiting > summary > span:first-child { color: var(--muted); }
@@ -96,6 +97,7 @@
         <div class="switches"></div>
         <fieldset>
           <legend>Snippets</legend>
+          <p class="hint">Text that you reuse in comments. In a Notion comment box, select the lines button next to the clock to insert a snippet.</p>
           <div class="snippets"></div>
           <button type="button" class="add-snippet">Add a snippet</button>
           <p class="error snippet-error" hidden></p>
