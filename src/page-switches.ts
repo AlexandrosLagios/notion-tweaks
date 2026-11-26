@@ -21,6 +21,7 @@ const STYLE = `
     pointer-events: none;
   }
   html:not([data-enhanced-notion-on~="copy-buttons"]) .enhanced-notion-copy { display: none !important; }
+  html:not([data-enhanced-notion-on~="snippets"]) .enhanced-notion-snippets { display: none !important; }
 `;
 
 const style = document.createElement('style');

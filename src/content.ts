@@ -4,6 +4,7 @@ import type { ScheduledComment } from './schedule.ts';
 // A content script cannot import a module statically, so the script loads the picker module at its first use.
 type Picker = typeof import('./picker.ts');
 type PageTools = typeof import('./page-tools.ts');
+type Enhancements = typeof import('./enhancements.ts');
 
 const READ_EVENT = 'enhanced-notion:read-target';
 const BUTTON_CLASS = 'enhanced-notion-send-later';
@@ -28,6 +29,8 @@ const FOCUS_POLL_MS = 200;
 const COPY_CLASS = 'enhanced-notion-copy';
 const COPY_LABEL = 'Copy';
 const COPY_LABEL_MS = 2000;
+const SNIPPET_CLASS = 'enhanced-notion-snippets';
+const SNIPPET_LABEL_LENGTH = 40;
 const MENU_STYLE = `
   [popover] { box-sizing: border-box; min-width: 160px; max-width: 280px; margin: 0; padding: 4px; border: 1px solid #8884; border-radius: 6px;
     font: 14px/1.4 ui-sans-serif, -apple-system, sans-serif; color: CanvasText; background: Canvas; color-scheme: light dark; }
@@ -51,6 +54,9 @@ const loadPicker = () => (pickerModule ??= import(chrome.runtime.getURL('src/pic
 
 let pageToolsModule: Promise<PageTools> | undefined;
 const loadPageTools = () => (pageToolsModule ??= import(chrome.runtime.getURL('src/page-tools.js')));
+
+let enhancementsModule: Promise<Enhancements> | undefined;
+const loadEnhancements = () => (enhancementsModule ??= import(chrome.runtime.getURL('src/enhancements.js')));
 
 interface MenuItem {
   label: string;
@@ -277,13 +283,55 @@ function clockButton(box: HTMLElement) {
   return clock;
 }
 
+// A failed insert puts the snippet on the clipboard, so the user pastes it.
+function insertSnippet(box: HTMLElement, button: HTMLButtonElement, text: string) {
+  const textbox = box.querySelector<HTMLElement>('[role=textbox]');
+  textbox?.focus();
+  if (!textbox || !document.execCommand('insertText', false, text)) {
+    navigator.clipboard.writeText(text).catch(console.error);
+    showMenu(button, [], 'Copied, paste with Cmd+V.');
+  }
+}
+
+async function showSnippetMenu(box: HTMLElement, button: HTMLButtonElement) {
+  const snippets = await (await loadEnhancements()).readSnippets();
+  showMenu(
+    button,
+    snippets.map((text: string) => ({ label: text.split('\n')[0].slice(0, SNIPPET_LABEL_LENGTH), run: () => insertSnippet(box, button, text) })),
+    snippets.length ? undefined : 'Add snippets in the settings of the panel.',
+  );
+}
+
+function snippetIcon() {
+  const svg = document.createElementNS(SVG, 'svg');
+  const attributes = { viewBox: '0 0 16 16', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5' };
+  Object.entries(attributes).forEach(([name, value]) => svg.setAttribute(name, value));
+  const lines = document.createElementNS(SVG, 'path');
+  lines.setAttribute('d', 'M3 4.5h10M3 8h10M3 11.5h6');
+  svg.append(lines);
+  return svg;
+}
+
+function snippetButton(box: HTMLElement) {
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: SNIPPET_CLASS, title: 'Insert a snippet', ariaLabel: 'Insert a snippet' });
+  button.append(snippetIcon());
+  button.style.cssText =
+    'display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:4px;color:inherit;background:none;opacity:0.6;cursor:pointer';
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    showSnippetMenu(box, button).catch(console.error);
+  });
+  return button;
+}
+
 // The last button of a comment box is "Send comment". A box without a readable target gets no clock button.
 function addClockButtons() {
   for (const box of document.querySelectorAll<HTMLElement>('.notion-discussion-input')) {
     const buttons = box.querySelectorAll('[role=button]');
     const send = buttons[buttons.length - 1];
     if (send && !box.querySelector(`.${BUTTON_CLASS}`) && readTarget(box)) {
-      send.before(clockButton(box));
+      send.before(snippetButton(box), clockButton(box));
     }
   }
 }
