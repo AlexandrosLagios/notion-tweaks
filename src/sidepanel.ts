@@ -23,6 +23,8 @@ interface LastList {
 }
 
 const PAGE_SIZE = 100;
+const FOCUS_RETRY_MS = 500;
+const FOCUS_GIVE_UP_MS = 5000;
 const LOADING: View = { status: 'loading' };
 const archivedIds = new Set<string>();
 const pendingWrites = new Map<string, Promise<unknown>>();
@@ -229,6 +231,19 @@ async function changeArchivedState(items: Row[], groupName: string, archive: boo
   }
 }
 
+// A new tab loads its content script after the panel sends the message, so the send repeats until the script answers.
+async function sendFocusReply(tabId: number, discussionId: string) {
+  const deadline = Date.now() + FOCUS_GIVE_UP_MS;
+  while (Date.now() < deadline) {
+    try {
+      await chrome.tabs.sendMessage(tabId, { focusReply: discussionId });
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, FOCUS_RETRY_MS));
+    }
+  }
+}
+
 function openRow(item: Row, groupName: string) {
   currentId = item.id;
   if (item.unreadIds.length) {
@@ -312,7 +327,7 @@ const handlers: Handlers = {
   async onReply(item, groupName) {
     const tabId = await openRow(item, groupName);
     if (tabId !== undefined && item.discussionId) {
-      chrome.tabs.sendMessage(tabId, { focusReply: item.discussionId }).catch(() => {});
+      await sendFocusReply(tabId, item.discussionId);
     }
   },
   onEditComment(entry) {

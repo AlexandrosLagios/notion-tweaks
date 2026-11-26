@@ -45,11 +45,16 @@ async function schedule(entry: ScheduledComment) {
 
 async function reschedule({ id, sendAt }: { id: string; sendAt: number }) {
   const error = NotionTweaksSchedule.sendAtError(sendAt, Date.now());
-  if (!error) {
-    await saveSchedule(NotionTweaksSchedule.withSendAt(await readSchedule(), id, sendAt));
-    await chrome.alarms.create(NotionTweaksSchedule.alarmName(id), { when: sendAt });
+  if (error) {
+    return { error };
   }
-  return { error };
+  const list = await readSchedule();
+  if (!list.some((entry) => entry.id === id)) {
+    return { error: 'This comment is no longer scheduled.' };
+  }
+  await saveSchedule(NotionTweaksSchedule.withSendAt(list, id, sendAt));
+  await chrome.alarms.create(NotionTweaksSchedule.alarmName(id), { when: sendAt });
+  return { error: undefined };
 }
 
 async function send(id: string, onlyIfOnTime: boolean) {
