@@ -10,10 +10,12 @@ import {
   isDue,
   addWaiting,
   isExpired,
-  mergeChecked,
+  applyOutcomes,
+  waitingEntryOf,
   pathWithThread,
 } from '../src/waiting.ts';
 import type { WaitingEntry, ThreadComment } from '../src/waiting.ts';
+import type { RichText } from '../src/notion-api.ts';
 
 const ME = 'a1b00000-0000-4000-8000-000000000001';
 const OTHER = 'a1b00000-0000-4000-8000-000000000002';
@@ -44,30 +46,29 @@ test('a mention of another person or of a group waits for a reply, and a mention
 
 test('a thread waits while nobody else commented after the comment of the user', () => {
   const comments = [comment('c1', OTHER, SENT - 60 * MINUTE), comment('c2', ME, SENT)];
-  assert.equal(threadState(entry(), { comments: ['c1', 'c2'] }, comments, SENT + WAIT_MS), STATE.WAITING);
+  assert.equal(threadState(entry(), { comments: ['c1', 'c2'] }, comments), STATE.WAITING);
 });
 
 test('a comment of another user after the comment of the user answers the thread', () => {
   const comments = [comment('c2', ME, SENT), comment('c3', OTHER, SENT + MINUTE)];
-  assert.equal(threadState(entry(), { comments: ['c2', 'c3'] }, comments, SENT + WAIT_MS), STATE.ANSWERED);
+  assert.equal(threadState(entry(), { comments: ['c2', 'c3'] }, comments), STATE.ANSWERED);
 });
 
-test('a resolved thread, a missing thread, and an old entry leave the list', () => {
+test('a resolved thread and a missing thread leave the list', () => {
   const comments = [comment('c2', ME, SENT)];
-  assert.equal(threadState(entry(), { resolved: true, comments: ['c2'] }, comments, SENT), STATE.RESOLVED);
-  assert.equal(threadState(entry(), undefined, [], SENT), STATE.GONE);
-  assert.equal(threadState(entry(), { alive: false }, comments, SENT), STATE.GONE);
-  assert.equal(threadState(entry(), { comments: ['c2'] }, comments, SENT + EXPIRE_MS + 1), STATE.EXPIRED);
+  assert.equal(threadState(entry(), { resolved: true, comments: ['c2'] }, comments), STATE.RESOLVED);
+  assert.equal(threadState(entry(), undefined, []), STATE.GONE);
+  assert.equal(threadState(entry(), { alive: false }, comments), STATE.GONE);
 });
 
 test('a thread without a comment of the user from the send time was not sent', () => {
   const comments = [comment('c1', ME, SENT - 10 * MINUTE)];
-  assert.equal(threadState(entry(), { comments: ['c1'] }, comments, SENT + MINUTE), STATE.NOT_SENT);
+  assert.equal(threadState(entry(), { comments: ['c1'] }, comments), STATE.NOT_SENT);
 });
 
 test('a deleted comment of another user does not answer the thread', () => {
   const comments = [comment('c2', ME, SENT), { ...comment('c3', OTHER, SENT + MINUTE), alive: false }];
-  assert.equal(threadState(entry(), { comments: ['c2', 'c3'] }, comments, SENT + WAIT_MS), STATE.WAITING);
+  assert.equal(threadState(entry(), { comments: ['c2', 'c3'] }, comments), STATE.WAITING);
 });
 
 test('the new thread of the user is the thread on the block that the user started closest to the send', () => {
@@ -110,25 +111,53 @@ test('an entry expires after exactly 30 days, not at 30 days', () => {
   assert.equal(isExpired(entry(), SENT + EXPIRE_MS + 1), true);
 });
 
-test('the merge of a check keeps an entry that was added during the check', () => {
-  const checked = [entry({ id: 'w1' })];
+test('the outcomes of a check keep an entry that was added during the check', () => {
   const added = entry({ id: 'w2', discussionId: 'd1a00000-0000-4000-8000-000000000002' });
-  assert.deepEqual(mergeChecked(checked, checked, [...checked, added]).map(({ id }) => id), ['w1', 'w2']);
+  assert.deepEqual(applyOutcomes([entry({ id: 'w1' }), added], new Map([['w1', entry({ id: 'w1' })]])).map(({ id }) => id), ['w1', 'w2']);
 });
 
-test('the merge of a check drops an entry that the user stopped during the check', () => {
-  const checked = [entry({ id: 'w1' })];
-  assert.deepEqual(mergeChecked(checked, checked, []), []);
+test('the outcomes of a check keep an entry that the user stopped during the check stopped', () => {
+  assert.deepEqual(applyOutcomes([], new Map([['w1', entry({ id: 'w1' })]])), []);
 });
 
-test('the merge of a check drops an entry that the check removed, and keeps the changes of the check', () => {
-  const checked = [entry({ id: 'w1' }), entry({ id: 'w2', discussionId: 'd1a00000-0000-4000-8000-000000000002' })];
-  const updated = { ...checked[0], path: '/p/page?d=abc' };
-  assert.deepEqual(mergeChecked(checked, [updated], checked), [updated]);
+test('a null outcome drops the entry, and an entry without an outcome stays', () => {
+  const stays = entry({ id: 'w2', discussionId: 'd1a00000-0000-4000-8000-000000000002' });
+  assert.deepEqual(applyOutcomes([entry({ id: 'w1' }), stays], new Map([['w1', null]])), [stays]);
 });
 
-test('the merge of a check collapses two entries of the same thread to the later one', () => {
-  const checked = [entry({ id: 'w1' })];
+test('an updated entry replaces the entry of the same id', () => {
+  const updated = entry({ id: 'w1', path: '/p/page?d=abc' });
+  assert.deepEqual(applyOutcomes([entry({ id: 'w1' })], new Map([['w1', updated]])), [updated]);
+});
+
+test('two entries that resolve to one thread collapse to the later one', () => {
+  const first = entry({ id: 'w1', discussionId: undefined, blockId: 'b1' });
   const later = entry({ id: 'w2', sentAt: SENT + MINUTE });
-  assert.deepEqual(mergeChecked(checked, checked, [...checked, later]).map(({ id }) => id), ['w2']);
+  const resolved = { ...first, discussionId: THREAD };
+  assert.deepEqual(applyOutcomes([first, later], new Map([['w1', resolved]])).map(({ id }) => id), ['w2']);
+});
+
+const writer = { userId: ME, spaceId: 's1', text: '@Someone have a look' };
+const mention = [['‣', [['u', OTHER]]]] as RichText;
+const page = { title: 'Page', path: '/p/page' };
+
+test('a comment without a mention of another person creates no entry', () => {
+  assert.equal(waitingEntryOf({ ...writer, richText: [['plain']], blockId: 'b1' }, page, SENT), undefined);
+  assert.equal(waitingEntryOf({ ...writer, blockId: 'b1' }, page, SENT), undefined);
+});
+
+test('a new comment with a mention creates an entry for its block', () => {
+  const { id, ...rest } = waitingEntryOf({ ...writer, richText: mention, blockId: 'b1' }, page, SENT)!;
+  assert.equal(typeof id, 'string');
+  assert.deepEqual(rest, { ...writer, sentAt: SENT, title: 'Page', path: '/p/page', blockId: 'b1' });
+});
+
+test('a reply with a mention creates an entry for its thread, with the thread in the path', () => {
+  const { id, ...rest } = waitingEntryOf({ ...writer, richText: mention, discussionId: THREAD }, page, SENT)!;
+  assert.deepEqual(rest, { ...writer, sentAt: SENT, title: 'Page', path: `/p/page?d=${THREAD.replaceAll('-', '')}`, discussionId: THREAD });
+});
+
+test('a known thread id replaces the block of a new comment', () => {
+  const { id, ...rest } = waitingEntryOf({ ...writer, richText: mention, blockId: 'b1' }, page, SENT, THREAD)!;
+  assert.deepEqual(rest, { ...writer, sentAt: SENT, title: 'Page', path: `/p/page?d=${THREAD.replaceAll('-', '')}`, discussionId: THREAD });
 });

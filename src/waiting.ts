@@ -1,4 +1,4 @@
-import type { RichText } from './notion-api.ts';
+import type { Comment, RichText } from './notion-api.ts';
 
 export const WAITING_KEY = 'waitingForReply';
 export const WAITING_ALARM = 'waiting-for-reply';
@@ -40,7 +40,6 @@ export const STATE = {
   WAITING: 'waiting',
   ANSWERED: 'answered',
   RESOLVED: 'resolved',
-  EXPIRED: 'expired',
   NOT_SENT: 'not-sent',
   GONE: 'gone',
 } as const;
@@ -59,7 +58,7 @@ export function mentionsOthers(richText: RichText | undefined, userId: string) {
 const isFromSend = (entry: WaitingEntry, comment: ThreadComment) =>
   comment.created_by_id === entry.userId && comment.created_time >= entry.sentAt - SEND_SLACK_MS;
 
-export function threadState(entry: WaitingEntry, thread: Thread | undefined, comments: ThreadComment[], now: number): State {
+export function threadState(entry: WaitingEntry, thread: Thread | undefined, comments: ThreadComment[]): State {
   if (!thread || thread.alive === false) {
     return STATE.GONE;
   }
@@ -75,7 +74,7 @@ export function threadState(entry: WaitingEntry, thread: Thread | undefined, com
   if (live.some((comment) => comment.created_by_id !== entry.userId && comment.created_time > sentTime)) {
     return STATE.ANSWERED;
   }
-  return now - entry.sentAt > EXPIRE_MS ? STATE.EXPIRED : STATE.WAITING;
+  return STATE.WAITING;
 }
 
 // A new comment from the send arrow of Notion has no thread id at the send, so the check finds the thread later.
@@ -97,15 +96,30 @@ export const addWaiting = (list: WaitingEntry[], entry: WaitingEntry) => [
 
 export const isExpired = (entry: WaitingEntry, now: number) => now - entry.sentAt > EXPIRE_MS;
 
-export function mergeChecked(checked: WaitingEntry[], kept: WaitingEntry[], current: WaitingEntry[]) {
-  const currentIds = new Set(current.map(({ id }) => id));
-  const checkedIds = new Set(checked.map(({ id }) => id));
-  const merged = [...kept.filter(({ id }) => currentIds.has(id)), ...current.filter(({ id }) => !checkedIds.has(id))];
-  return merged.reduce(addWaiting, [] as WaitingEntry[]);
+export function applyOutcomes(current: WaitingEntry[], outcomes: Map<string, WaitingEntry | null>) {
+  return current
+    .flatMap((entry) => {
+      const outcome = outcomes.get(entry.id);
+      return outcome === undefined ? [entry] : outcome ? [outcome] : [];
+    })
+    .reduce(addWaiting, [] as WaitingEntry[]);
 }
 
 export const pathWithThread = (path: string, discussionId: string) =>
   path.includes('?d=') ? path : `${path.split('?')[0]}?d=${discussionId.replaceAll('-', '')}`;
+
+// The comment box and the scheduler both end here: a comment that mentions another person or a group waits for a reply.
+export function waitingEntryOf(comment: Comment, page: { title: string; path: string }, sentAt: number, discussionId?: string): WaitingEntry | undefined {
+  if (!mentionsOthers(comment.richText, comment.userId)) {
+    return undefined;
+  }
+  const { userId, spaceId, text } = comment;
+  const thread = discussionId ?? ('discussionId' in comment ? comment.discussionId : undefined);
+  const base = { id: crypto.randomUUID(), userId, spaceId, sentAt, title: page.title, text };
+  return thread
+    ? { ...base, path: pathWithThread(page.path, thread), discussionId: thread }
+    : { ...base, path: page.path, blockId: (comment as { blockId: string }).blockId };
+}
 
 // The only Chrome calls of this module, so the tests run the rest without Chrome.
 export const readWaiting = async () =>

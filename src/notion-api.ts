@@ -122,18 +122,17 @@ async function loadUnreadCount(spaceId: string): Promise<number> {
 
 const badgeText = (count: number) => (count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count || ''));
 
+// Sets the badge text: empty when the switch is off or the count is unknown.
+export async function showBadge(count: number | undefined) {
+  const onIcon = NotionTweaksEnhancements.isOn(await NotionTweaksEnhancements.readSettings(), 'toolbar-count');
+  await chrome.action.setBadgeText({ text: onIcon && count !== undefined ? badgeText(count) : '' });
+}
+
 // Sets the toolbar badge, and passes the count to an open panel through chrome.storage.session.
 export async function updateUnreadCount(spaceId: string) {
   try {
-    const [count, settings] = await Promise.all([
-      loadUnreadCount(spaceId),
-      NotionTweaksEnhancements.readSettings(),
-    ]);
-    const onIcon = NotionTweaksEnhancements.isOn(settings, 'toolbar-count');
-    await Promise.all([
-      chrome.action.setBadgeText({ text: onIcon ? badgeText(count) : '' }),
-      chrome.storage.session.set({ unreadCount: count }),
-    ]);
+    const count = await loadUnreadCount(spaceId);
+    await Promise.all([showBadge(count), chrome.storage.session.set({ unreadCount: count })]);
   } catch (error) {
     chrome.action.setBadgeText({ text: '' });
     chrome.storage.session.remove('unreadCount');

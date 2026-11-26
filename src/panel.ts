@@ -60,7 +60,8 @@ const FILTER_OPTIONS: { value: InboxType; label: string }[] = [
   { value: NotionTweaksApi.INBOX_TYPE.UNREAD, label: 'Unread' },
 ];
 const collapsedGroups = new Set<string>();
-let isScheduledCollapsed = false;
+const scheduledCollapsed = { value: false };
+const waitingCollapsed = { value: false };
 const root = document.getElementById('root')!;
 const newGroupDialog = document.getElementById('new-group') as HTMLDialogElement;
 
@@ -336,12 +337,32 @@ function scheduledStatus({ status, sendAt, error }: ScheduledComment) {
   return status === NotionTweaksSchedule.STATUS.FAILED ? `Not sent: ${error}` : `Sends ${sendTime(sendAt)}`;
 }
 
-function scheduledRow(entry: ScheduledComment, { onSendNow, onCancelComment, onEditComment }: Handlers) {
-  const link = el('a', { href: NotionTweaksApi.pageUrl(entry.path), target: '_blank', textContent: entry.title });
+function pageLink(title: string, path: string) {
+  const link = el('a', { href: NotionTweaksApi.pageUrl(path), target: '_blank', textContent: title });
   link.addEventListener('click', (event) => {
     event.preventDefault();
-    NotionTweaksApi.openPage(entry.path).catch(console.error);
+    NotionTweaksApi.openPage(path).catch(console.error);
   });
+  return link;
+}
+
+function listSection(label: string, className: string, rows: HTMLElement[], collapsed: { value: boolean }) {
+  if (!rows.length) {
+    return [];
+  }
+  const details = el(
+    'details',
+    { open: !collapsed.value, className },
+    el('summary', {}, el('span', { textContent: label }), el('span', { className: 'count', textContent: String(rows.length) })),
+    el('ul', {}, ...rows),
+  );
+  details.addEventListener('toggle', () => {
+    collapsed.value = !details.open;
+  });
+  return [details];
+}
+
+function scheduledRow(entry: ScheduledComment, { onSendNow, onCancelComment, onEditComment }: Handlers) {
   const cancel = el('button', { textContent: 'Cancel' });
   cancel.addEventListener('click', () => onCancelComment(entry.id));
   const sendNow = el('button', { textContent: 'Send now' });
@@ -352,62 +373,29 @@ function scheduledRow(entry: ScheduledComment, { onSendNow, onCancelComment, onE
   return el(
     'li',
     { className: entry.status },
-    el('div', { className: 'row' }, link, el('div', { className: 'row-actions' }, ...actions)),
+    el('div', { className: 'row' }, pageLink(entry.title, entry.path), el('div', { className: 'row-actions' }, ...actions)),
     el('small', { textContent: scheduledStatus(entry) }),
     el('p', { className: 'preview', textContent: entry.text }),
   );
 }
 
-function scheduledSection(scheduled: ScheduledComment[], handlers: Handlers) {
-  if (!scheduled.length) {
-    return [];
-  }
-  const details = el(
-    'details',
-    { open: !isScheduledCollapsed, className: 'scheduled' },
-    el('summary', {}, el('span', { textContent: 'Scheduled' }), el('span', { className: 'count', textContent: String(scheduled.length) })),
-    el('ul', {}, ...scheduled.map((entry) => scheduledRow(entry, handlers))),
-  );
-  details.addEventListener('toggle', () => {
-    isScheduledCollapsed = !details.open;
-  });
-  return [details];
-}
-
-let isWaitingCollapsed = false;
+const scheduledSection = (scheduled: ScheduledComment[], handlers: Handlers) =>
+  listSection('Scheduled', 'scheduled', scheduled.map((entry) => scheduledRow(entry, handlers)), scheduledCollapsed);
 
 function waitingRow(entry: WaitingEntry, { onStopWaiting }: Handlers) {
-  const link = el('a', { href: NotionTweaksApi.pageUrl(entry.path), target: '_blank', textContent: entry.title });
-  link.addEventListener('click', (event) => {
-    event.preventDefault();
-    NotionTweaksApi.openPage(entry.path).catch(console.error);
-  });
   const stop = el('button', { textContent: 'Stop', title: 'Stop waiting for a reply in this thread' });
   stop.addEventListener('click', () => onStopWaiting(entry.id));
   return el(
     'li',
     {},
-    el('div', { className: 'row' }, link, el('div', { className: 'row-actions' }, stop)),
+    el('div', { className: 'row' }, pageLink(entry.title, entry.path), el('div', { className: 'row-actions' }, stop)),
     el('small', { textContent: `Sent ${Math.floor((Date.now() - entry.sentAt) / DAY_MS)} days ago, no reply yet` }),
     el('p', { className: 'preview', textContent: entry.text }),
   );
 }
 
-function waitingSection(waiting: WaitingEntry[], handlers: Handlers) {
-  if (!waiting.length) {
-    return [];
-  }
-  const details = el(
-    'details',
-    { open: !isWaitingCollapsed, className: 'waiting' },
-    el('summary', {}, el('span', { textContent: 'Waiting for a reply' }), el('span', { className: 'count', textContent: String(waiting.length) })),
-    el('ul', {}, ...waiting.map((entry) => waitingRow(entry, handlers))),
-  );
-  details.addEventListener('toggle', () => {
-    isWaitingCollapsed = !details.open;
-  });
-  return [details];
-}
+const waitingSection = (waiting: WaitingEntry[], handlers: Handlers) =>
+  listSection('Waiting for a reply', 'waiting', waiting.map((entry) => waitingRow(entry, handlers)), waitingCollapsed);
 
 function body(view: PanelView, handlers: Handlers) {
   if (view.status === 'loading') {

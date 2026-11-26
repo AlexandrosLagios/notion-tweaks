@@ -5,7 +5,6 @@ import type { ScheduledComment } from './schedule.ts';
 type Picker = typeof import('./picker.ts');
 type PageTools = typeof import('./page-tools.ts');
 type Enhancements = typeof import('./enhancements.ts');
-type Waiting = typeof import('./waiting.ts');
 
 const READ_EVENT = 'enhanced-notion:read-target';
 const BUTTON_CLASS = 'enhanced-notion-send-later';
@@ -50,17 +49,13 @@ function readTarget(box: HTMLElement): Comment | null {
   return answer ? JSON.parse(answer) : null;
 }
 
-let pickerModule: Promise<Picker> | undefined;
-const loadPicker = () => (pickerModule ??= import(chrome.runtime.getURL('src/picker.js')));
-
-let pageToolsModule: Promise<PageTools> | undefined;
-const loadPageTools = () => (pageToolsModule ??= import(chrome.runtime.getURL('src/page-tools.js')));
-
-let enhancementsModule: Promise<Enhancements> | undefined;
-const loadEnhancements = () => (enhancementsModule ??= import(chrome.runtime.getURL('src/enhancements.js')));
-
-let waitingModule: Promise<Waiting> | undefined;
-const loadWaiting = () => (waitingModule ??= import(chrome.runtime.getURL('src/waiting.js')));
+const lazy = <T>(file: string) => {
+  let module: Promise<T> | undefined;
+  return () => (module ??= import(chrome.runtime.getURL(file)));
+};
+const loadPicker = lazy<Picker>('src/picker.js');
+const loadPageTools = lazy<PageTools>('src/page-tools.js');
+const loadEnhancements = lazy<Enhancements>('src/enhancements.js');
 
 interface MenuItem {
   label: string;
@@ -81,6 +76,11 @@ function showMenu(anchor: HTMLElement, items: MenuItem[], note?: string) {
     for (const type of DIALOG_EVENTS) {
       host.addEventListener(type, (event) => event.stopPropagation());
     }
+    menu.addEventListener('toggle', (event) => {
+      if ((event as ToggleEvent).newState === 'closed') {
+        menu?.replaceChildren();
+      }
+    });
     document.body.append(host);
   }
   const shown = menu;
@@ -150,9 +150,6 @@ let lastPeekId: string | undefined;
 // Notion shows a peek with p=<id> in the URL, so the switch opens the same page in full instead. The redirect replaces
 // the history entry, so Back returns to the database view instead of to the peek.
 async function openPeekAsFullPage() {
-  if (!isSwitchOn('open-full-page')) {
-    return;
-  }
   const id = (await loadPageTools()).peekPageId(location.search);
   if (id && id !== lastPeekId) {
     chrome.runtime.sendMessage({ openPage: `/p/${id}` }).catch(console.error);
@@ -268,31 +265,40 @@ async function sendLater(box: HTMLElement, clock: HTMLButtonElement) {
   }
 }
 
-function clockIcon() {
+function svgIcon(...children: SVGElement[]) {
   const svg = document.createElementNS(SVG, 'svg');
   const attributes = { viewBox: '0 0 16 16', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5' };
   Object.entries(attributes).forEach(([name, value]) => svg.setAttribute(name, value));
-  const circle = document.createElementNS(SVG, 'circle');
-  Object.entries({ cx: '8', cy: '8', r: '6.25' }).forEach(([name, value]) => circle.setAttribute(name, value));
-  const hands = document.createElementNS(SVG, 'path');
-  hands.setAttribute('d', 'M8 4.5V8l2.5 1.5');
-  svg.append(circle, hands);
+  svg.append(...children);
   return svg;
 }
 
-function clockButton(box: HTMLElement) {
-  const clock = Object.assign(document.createElement('button'), { type: 'button', className: BUTTON_CLASS, title: 'Send later', ariaLabel: 'Send later' });
-  clock.append(clockIcon());
-  clock.style.cssText =
-    'display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:4px;color:inherit;background:none;opacity:0.6;cursor:pointer';
-  // The textbox keeps the focus, so Notion keeps the send buttons on screen.
-  clock.addEventListener('mousedown', (event) => event.preventDefault());
-  clock.addEventListener('click', (event) => {
-    event.stopPropagation();
-    sendLater(box, clock).catch(console.error);
-  });
-  return clock;
+function svgShape(tag: string, attributes: Record<string, string>) {
+  const shape = document.createElementNS(SVG, tag);
+  Object.entries(attributes).forEach(([name, value]) => shape.setAttribute(name, value));
+  return shape;
 }
+
+const clockIcon = () => svgIcon(svgShape('circle', { cx: '8', cy: '8', r: '6.25' }), svgShape('path', { d: 'M8 4.5V8l2.5 1.5' }));
+
+const snippetIcon = () => svgIcon(svgShape('path', { d: 'M3 4.5h10M3 8h10M3 11.5h6' }));
+
+// The textbox keeps the focus, so Notion keeps the send buttons on screen.
+function boxButton(className: string, label: string, icon: SVGElement, onClick: (button: HTMLButtonElement) => void) {
+  const button = Object.assign(document.createElement('button'), { type: 'button', className, title: label, ariaLabel: label });
+  button.append(icon);
+  button.style.cssText =
+    'display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:4px;color:inherit;background:none;opacity:0.6;cursor:pointer';
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    onClick(button);
+  });
+  return button;
+}
+
+const clockButton = (box: HTMLElement) =>
+  boxButton(BUTTON_CLASS, 'Send later', clockIcon(), (clock) => sendLater(box, clock).catch(console.error));
 
 // A failed insert puts the snippet on the clipboard, so the user pastes it.
 function insertSnippet(box: HTMLElement, button: HTMLButtonElement, text: string) {
@@ -313,28 +319,8 @@ async function showSnippetMenu(box: HTMLElement, button: HTMLButtonElement) {
   );
 }
 
-function snippetIcon() {
-  const svg = document.createElementNS(SVG, 'svg');
-  const attributes = { viewBox: '0 0 16 16', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5' };
-  Object.entries(attributes).forEach(([name, value]) => svg.setAttribute(name, value));
-  const lines = document.createElementNS(SVG, 'path');
-  lines.setAttribute('d', 'M3 4.5h10M3 8h10M3 11.5h6');
-  svg.append(lines);
-  return svg;
-}
-
-function snippetButton(box: HTMLElement) {
-  const button = Object.assign(document.createElement('button'), { type: 'button', className: SNIPPET_CLASS, title: 'Insert a snippet', ariaLabel: 'Insert a snippet' });
-  button.append(snippetIcon());
-  button.style.cssText =
-    'display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:4px;color:inherit;background:none;opacity:0.6;cursor:pointer';
-  button.addEventListener('mousedown', (event) => event.preventDefault());
-  button.addEventListener('click', (event) => {
-    event.stopPropagation();
-    showSnippetMenu(box, button).catch(console.error);
-  });
-  return button;
-}
+const snippetButton = (box: HTMLElement) =>
+  boxButton(SNIPPET_CLASS, 'Insert a snippet', snippetIcon(), (button) => showSnippetMenu(box, button).catch(console.error));
 
 // The last button of a comment box is "Send comment". A box without a readable target gets no clock button.
 function addClockButtons() {
@@ -349,7 +335,11 @@ function addClockButtons() {
 
 // Notion sets the page width as an inline pixel width on an element without a stable class, so the script marks that element.
 function markPageWidth() {
+  const marked = document.querySelector('[data-enhanced-notion="page-width"]');
   for (const start of document.querySelectorAll('.notion-frame .notion-page-content, .notion-frame h1')) {
+    if (marked?.contains(start)) {
+      continue;
+    }
     for (let node = start.parentElement; node && !node.classList.contains('notion-frame'); node = node.parentElement) {
       if (PIXEL_WIDTH.test(node.getAttribute('style') ?? '')) {
         node.dataset.enhancedNotion = 'page-width';
@@ -395,26 +385,17 @@ function trackSend(box: HTMLElement) {
     return;
   }
   const comment = readTarget(box);
-  if (!comment?.richText) {
-    return;
+  if (comment?.richText) {
+    chrome.runtime.sendMessage({ trackComment: { comment, title: pageTitle(), path: location.pathname } }).catch(console.error);
   }
-  loadWaiting()
-    .then(({ mentionsOthers }) => {
-      if (!mentionsOthers(comment.richText, comment.userId)) {
-        return;
-      }
-      const { userId, spaceId, text } = comment;
-      const thread = 'discussionId' in comment ? { discussionId: comment.discussionId } : { blockId: comment.blockId };
-      const track = { id: crypto.randomUUID(), userId, spaceId, sentAt: Date.now(), title: pageTitle(), path: pagePath(comment), text, ...thread };
-      return chrome.runtime.sendMessage({ track });
-    })
-    .catch(console.error);
 }
+
+const boxOf = (target: EventTarget | null) => (target as Element).closest?.<HTMLElement>('.notion-discussion-input');
 
 document.addEventListener(
   'click',
   ({ target }) => {
-    const box = (target as Element).closest?.<HTMLElement>('.notion-discussion-input');
+    const box = boxOf(target);
     const buttons = box?.querySelectorAll('[role=button]');
     if (box && buttons?.length && buttons[buttons.length - 1].contains(target as Node)) {
       trackSend(box);
@@ -426,7 +407,7 @@ document.addEventListener(
 document.addEventListener(
   'keydown',
   (event) => {
-    const box = (event.target as Element).closest?.<HTMLElement>('.notion-discussion-input');
+    const box = boxOf(event.target);
     if (box && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       trackSend(box);
     }
@@ -439,14 +420,16 @@ function scanPage() {
   markPageWidth();
   markDiscussionLink();
   addCopyButton();
-  openPeekAsFullPage().catch(console.error);
+  if (isSwitchOn('open-full-page')) {
+    openPeekAsFullPage().catch(console.error);
+  }
 }
 
 const TOOLTIP_ATTRIBUTE = 'data-enhanced-notion-title';
 
 // The browser shows the title of an element as a tooltip, so a cut cell shows its full text on hover.
 document.addEventListener('mouseover', ({ target }) => {
-  if (!isSwitchOn('cell-tooltips') || !(target instanceof HTMLElement) || !target.closest('.notion-table-view-cell')) {
+  if (!(target instanceof HTMLElement) || !target.closest('.notion-table-view-cell') || !isSwitchOn('cell-tooltips')) {
     return;
   }
   for (let node: HTMLElement | null = target; node && !node.classList.contains('notion-table-view-cell'); node = node.parentElement) {

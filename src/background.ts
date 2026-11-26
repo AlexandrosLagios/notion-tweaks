@@ -2,6 +2,8 @@ import * as NotionTweaksApi from './notion-api.ts';
 import * as NotionTweaksEnhancements from './enhancements.ts';
 import * as NotionTweaksSchedule from './schedule.ts';
 import * as NotionTweaksWaiting from './waiting.ts';
+import type { Comment } from './notion-api.ts';
+import type { EnhancementId } from './enhancements.ts';
 import type { ScheduledComment } from './schedule.ts';
 import type { WaitingEntry } from './waiting.ts';
 
@@ -39,7 +41,7 @@ function serialize<T>(task: () => Promise<T>) {
   return result;
 }
 
-const isSwitchOn = async (id: Parameters<typeof NotionTweaksEnhancements.isOn>[1]) =>
+const isSwitchOn = async (id: EnhancementId) =>
   NotionTweaksEnhancements.isOn(await NotionTweaksEnhancements.readSettings(), id);
 
 const track = (entry: WaitingEntry) =>
@@ -49,6 +51,13 @@ const track = (entry: WaitingEntry) =>
     }
   });
 
+function trackComment(comment: Comment, page: { title: string; path: string }, sentAt: number, discussionId?: string) {
+  const waiting = NotionTweaksWaiting.waitingEntryOf(comment, page, sentAt, discussionId);
+  if (waiting) {
+    track(waiting).catch(console.error);
+  }
+}
+
 const stopWaiting = (id: string) =>
   serialize(async () =>
     NotionTweaksWaiting.saveWaiting((await NotionTweaksWaiting.readWaiting()).filter((entry) => entry.id !== id)),
@@ -57,6 +66,7 @@ const stopWaiting = (id: string) =>
 async function checkEntry(entry: WaitingEntry): Promise<WaitingEntry | undefined> {
   const { userId, spaceId } = entry;
   let { discussionId, path } = entry;
+  let thread: NotionTweaksWaiting.Thread | undefined;
   if (!discussionId) {
     const blocks = await NotionTweaksApi.loadRecords(userId, spaceId, 'block', [entry.blockId!]);
     const threads = await NotionTweaksApi.loadRecords(userId, spaceId, 'discussion', blocks[entry.blockId!]?.discussions ?? []);
@@ -67,44 +77,41 @@ async function checkEntry(entry: WaitingEntry): Promise<WaitingEntry | undefined
       return undefined;
     }
     path = NotionTweaksWaiting.pathWithThread(path, discussionId);
+    thread = threads[discussionId];
+  } else {
+    thread = (await NotionTweaksApi.loadRecords(userId, spaceId, 'discussion', [discussionId]))[discussionId];
   }
-  const thread = (await NotionTweaksApi.loadRecords(userId, spaceId, 'discussion', [discussionId]))[discussionId];
   const comments = Object.values(await NotionTweaksApi.loadRecords(userId, spaceId, 'comment', thread?.comments ?? []));
-  const state = NotionTweaksWaiting.threadState(entry, thread, comments, Date.now());
+  const state = NotionTweaksWaiting.threadState(entry, thread, comments);
   return state === NotionTweaksWaiting.STATE.WAITING ? { ...entry, discussionId, path } : undefined;
 }
 
-// The requests run outside the write queue, so a scheduled comment does not wait for the check. The save keeps the
-// entries that arrived during the check, and drops the entries that the user stopped during the check.
+// The requests run outside the write queue, so a scheduled comment does not wait for the check. The save applies the
+// outcomes to the current list, so it keeps the entries that arrived during the check, and the entries that the user stopped stay stopped.
 async function checkWaiting() {
   if (!(await isSwitchOn('waiting-for-reply'))) {
     return;
   }
-  const checked = await NotionTweaksWaiting.readWaiting();
-  const kept: WaitingEntry[] = [];
+  const outcomes = new Map<string, WaitingEntry | null>();
   const signedOut = new Set<string>();
-  for (const entry of checked) {
+  for (const entry of await NotionTweaksWaiting.readWaiting()) {
     if (NotionTweaksWaiting.isExpired(entry, Date.now())) {
+      outcomes.set(entry.id, null);
       continue;
     }
     if (signedOut.has(entry.userId)) {
-      kept.push(entry);
       continue;
     }
     try {
-      const result = await checkEntry(entry);
-      if (result) {
-        kept.push(result);
-      }
+      outcomes.set(entry.id, (await checkEntry(entry)) ?? null);
     } catch (error) {
       if (error instanceof NotionTweaksApi.SignedOutError) {
         signedOut.add(entry.userId);
       }
-      kept.push(entry);
     }
   }
   await serialize(async () =>
-    NotionTweaksWaiting.saveWaiting(NotionTweaksWaiting.mergeChecked(checked, kept, await NotionTweaksWaiting.readWaiting())),
+    NotionTweaksWaiting.saveWaiting(NotionTweaksWaiting.applyOutcomes(await NotionTweaksWaiting.readWaiting(), outcomes)),
   );
 }
 
@@ -154,11 +161,7 @@ async function send(id: string, onlyIfOnTime: boolean) {
     await saveSchedule(NotionTweaksSchedule.addEntry(await readSchedule(), failed));
     return;
   }
-  if (NotionTweaksWaiting.mentionsOthers(entry.richText, entry.userId)) {
-    const { userId, spaceId, title, text } = entry;
-    const path = NotionTweaksWaiting.pathWithThread(entry.path, discussionId);
-    track({ id: crypto.randomUUID(), userId, spaceId, sentAt: Date.now(), title, path, text, discussionId }).catch(console.error);
-  }
+  trackComment(entry, entry, Date.now(), discussionId);
 }
 
 // An extension update clears the alarms, and a closed Chrome misses them, so each worker start checks the list.
@@ -200,16 +203,26 @@ chrome.alarms.onAlarm.addListener(async ({ name }) => {
   }
 });
 
-// The panel and the comment box button add entries here, so the worker is the only writer of a new entry.
-chrome.runtime.onMessage.addListener((message: { sendNow?: string; schedule?: ScheduledComment; reschedule?: { id: string; sendAt: number }; openPage?: string; track?: WaitingEntry; stopWaiting?: string }, sender, sendResponse) => {
+// The panel and the comment box add entries here, so the worker is the only writer of a new entry.
+interface WorkerMessage {
+  sendNow?: string;
+  schedule?: ScheduledComment;
+  reschedule?: { id: string; sendAt: number };
+  openPage?: string;
+  trackComment?: { comment: Comment; title: string; path: string };
+  stopWaiting?: string;
+}
+
+chrome.runtime.onMessage.addListener((message: WorkerMessage, sender, sendResponse) => {
   if (message.openPage && sender.tab?.id !== undefined) {
     NotionTweaksApi.openPageInTab(sender.tab.id, message.openPage, true).catch(console.error);
   }
   if (message.sendNow) {
     enqueueSend(message.sendNow, false);
   }
-  if (message.track) {
-    track(message.track).catch(console.error);
+  if (message.trackComment) {
+    const { comment, title, path } = message.trackComment;
+    trackComment(comment, { title, path }, Date.now());
   }
   if (message.stopWaiting) {
     stopWaiting(message.stopWaiting).catch(console.error);
@@ -233,11 +246,12 @@ chrome.storage.local.onChanged.addListener(({ [SCHEDULE_KEY]: change }) => {
   }
 });
 
-// A switch change shows or clears the toolbar count at once, instead of at the next poll.
+// A change of the toolbar switch shows or clears the count at once, from the stored count and without a Notion request.
 chrome.storage.sync.onChanged.addListener(async ({ [NotionTweaksEnhancements.SETTINGS_KEY]: change }) => {
-  const { spaceId } = await chrome.storage.local.get<{ spaceId?: string }>('spaceId');
-  if (change && spaceId) {
-    await NotionTweaksApi.updateUnreadCount(spaceId).catch(console.error);
+  const isCountOn = (settings: unknown) => NotionTweaksEnhancements.isOn((settings ?? {}) as NotionTweaksEnhancements.Settings, 'toolbar-count');
+  if (change && isCountOn(change.oldValue) !== isCountOn(change.newValue)) {
+    const { unreadCount } = await chrome.storage.session.get<{ unreadCount?: number }>('unreadCount');
+    await NotionTweaksApi.showBadge(unreadCount).catch(console.error);
   }
 });
 

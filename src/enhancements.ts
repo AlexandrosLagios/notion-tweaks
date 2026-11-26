@@ -48,3 +48,22 @@ export const readSettings = async (): Promise<Settings> => {
 
 export const readSnippets = async () =>
   (await chrome.storage.sync.get<{ [SNIPPETS_KEY]?: string[] }>(SNIPPETS_KEY))[SNIPPETS_KEY] ?? [];
+
+export const readSettingsAndSnippets = async () => {
+  const [settings, snippets] = await Promise.all([readSettings(), readSnippets()]);
+  return { settings, snippets };
+};
+
+// Each change starts from the stored settings, so a change from Chrome sync or from a second panel stays.
+let switchWrites: Promise<unknown> = Promise.resolve();
+
+// The writes run one after another, so a quick second toggle reads the result of the first.
+export function writeSwitch(id: EnhancementId, on: boolean) {
+  const write = switchWrites.then(async () => {
+    await chrome.storage.sync.set({ [SETTINGS_KEY]: withSwitch(await readSettings(), id, on) });
+  });
+  switchWrites = write.catch(() => undefined);
+  return write;
+}
+
+export const writeSnippets = (snippets: string[]) => chrome.storage.sync.set({ [SNIPPETS_KEY]: snippets });

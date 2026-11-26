@@ -2,28 +2,15 @@ import * as NotionTweaksEnhancements from './enhancements.ts';
 import { el } from './picker.ts';
 import type { EnhancementId } from './enhancements.ts';
 
-const { ENHANCEMENTS, SETTINGS_KEY, SNIPPETS_KEY } = NotionTweaksEnhancements;
+const { ENHANCEMENTS } = NotionTweaksEnhancements;
 const dialog = document.getElementById('settings') as HTMLDialogElement;
 const switchList = dialog.querySelector('.switches')!;
 const snippetList = dialog.querySelector('.snippets')!;
 const snippetError = dialog.querySelector<HTMLElement>('.snippet-error')!;
 
-// Each change starts from the stored settings, so a change from Chrome sync or from a second panel stays.
-let switchWrites: Promise<unknown> = Promise.resolve();
-
-// The writes run one after another, so a quick second toggle reads the result of the first.
-function setSwitch(id: EnhancementId, on: boolean) {
-  const write = switchWrites.then(async () => {
-    const settings = await NotionTweaksEnhancements.readSettings();
-    await chrome.storage.sync.set({ [SETTINGS_KEY]: NotionTweaksEnhancements.withSwitch(settings, id, on) });
-  });
-  switchWrites = write.catch(() => undefined);
-  return write;
-}
-
 function switchField(id: EnhancementId, label: string, on: boolean) {
   const input = el('input', { type: 'checkbox', checked: on });
-  input.addEventListener('change', () => setSwitch(id, input.checked).catch(console.error));
+  input.addEventListener('change', () => NotionTweaksEnhancements.writeSwitch(id, input.checked).catch(console.error));
   return el('label', {}, input, label);
 }
 
@@ -31,7 +18,7 @@ function switchField(id: EnhancementId, label: string, on: boolean) {
 async function saveSnippets() {
   const snippets = [...snippetList.querySelectorAll('textarea')].map((area) => area.value.trim()).filter(Boolean);
   try {
-    await chrome.storage.sync.set({ [SNIPPETS_KEY]: snippets });
+    await NotionTweaksEnhancements.writeSnippets(snippets);
     snippetError.hidden = true;
   } catch (error) {
     snippetError.textContent = `The snippets are not saved: ${(error as Error).message}`;
@@ -60,7 +47,7 @@ dialog.querySelector('.add-snippet')!.addEventListener('click', () => {
 });
 
 export async function openSettings() {
-  const settings = await NotionTweaksEnhancements.readSettings();
+  const { settings, snippets } = await NotionTweaksEnhancements.readSettingsAndSnippets();
   const families = [...new Set(ENHANCEMENTS.map(({ family }) => family))];
   switchList.replaceChildren(
     ...families.map((family) =>
@@ -74,7 +61,7 @@ export async function openSettings() {
       ),
     ),
   );
-  snippetList.replaceChildren(...(await NotionTweaksEnhancements.readSnippets()).map(snippetField));
+  snippetList.replaceChildren(...snippets.map(snippetField));
   snippetError.hidden = true;
   dialog.showModal();
 }

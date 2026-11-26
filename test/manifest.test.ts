@@ -43,6 +43,6 @@ test('the manifest description fits the 132 characters of the Chrome Web Store s
 
 test('the manifest exposes to Notion only the modules that the content scripts load', () => {
   assert.deepEqual(manifest.web_accessible_resources, [
-    { resources: ['src/picker.js', 'src/schedule.js', 'src/enhancements.js', 'src/page-tools.js', 'src/waiting.js'], matches: ['https://app.notion.com/*'] },
+    { resources: ['src/picker.js', 'src/schedule.js', 'src/enhancements.js', 'src/page-tools.js'], matches: ['https://app.notion.com/*'] },
   ]);
 });
