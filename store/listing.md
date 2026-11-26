@@ -21,7 +21,7 @@ Copy each field below into the Chrome Developer Dashboard. Upload the ZIP from `
 **Description:**
 
 ```text
-Sort your Notion inbox into groups, mark what needs your action, clear the rest, and send your comments when you choose.
+Sort your Notion inbox into groups, mark what needs your action, clear the rest, and send your comments when you choose. Switch each feature on or off in one settings dialog.
 
 - Group notifications by database, with no setup.
 - Create your own groups in the panel, and move a page or a whole database to a group.
@@ -31,15 +31,21 @@ Sort your Notion inbox into groups, mark what needs your action, clear the rest,
 - Keep your place. The list does not move under your pointer when you archive.
 - See the unread count on the toolbar icon, with no Notion tab open.
 - Keep the inbox in a Chrome side panel, next to any tab, at the width you choose.
-- Reply later: write a reply from the inbox, and pick when it posts.
+- Reply: open the thread from the inbox, and write in the Notion comment box.
 - Send later: select the clock next to Send in any Notion comment box, and pick a time. The comment posts as you, even when the Notion tab is closed.
-- See your scheduled comments in the panel, and send or cancel any of them.
+- See your scheduled comments in the panel, change the send time, send now, or cancel.
+- Snippets: save text that you reuse, and insert it in a comment box with one click.
+- Waiting for a reply: see the comments with a mention that nobody answered after 3 days.
+- Copy buttons: copy the page as a Markdown link, or copy the page ID, from the page header.
+- Page tweaks: full width, small text, guide lines for list indents, full text of a table cell on hover, and a hidden page comment bar.
+- Open database pages as a full page, instead of a peek.
+- Settings: one switch for each feature. The switches that override a Notion choice start off.
 
 Your data stays in your browser. The extension talks only to Notion, with your existing session. It has no server, no analytics, and no tracking.
 
 A scheduled comment posts only while Chrome is open. When Chrome is closed at the send time, the panel shows the comment, with Send now and Cancel.
 
-Known limit: The extension uses internal Notion endpoints, so a Notion release can break it until the extension is updated.
+Known limit: The extension uses internal Notion endpoints and page elements, so a Notion release can break a feature until the extension is updated. A switch whose Notion element changed does nothing, and the other switches keep working.
 
 This extension is not affiliated with, or endorsed by, Notion Labs, Inc.
 ```
@@ -49,7 +55,7 @@ This extension is not affiliated with, or endorsed by, Notion Labs, Inc.
 **Single purpose:**
 
 ```text
-Help the user handle Notion notifications and comments: show the Notion inbox in a side panel, where the user can group, mark, open, archive, and reply to notifications, and send a comment at a time that the user chooses.
+Improve the Notion web app for the user: an inbox side panel with groups, scheduled comments, reply tracking, and page tweaks that the user switches on in one settings dialog.
 ```
 
 **Permission justifications:**
@@ -57,10 +63,10 @@ Help the user handle Notion notifications and comments: show the Notion inbox in
 | Permission | Justification |
 | --- | --- |
 | `sidePanel` | The inbox is shown in the Chrome side panel, which stays open while the user reads a page. |
-| `storage` | Saves the group rules, the All or Unread selection, the chosen workspace, a copy of each row in Action needed or moved to a group, and each scheduled comment until it is sent, in the browser. Keeps the last list and the unread count in memory until Chrome closes, so the panel opens at once. |
-| `alarms` | Checks the unread count every minute, to show the count on the toolbar icon while the panel is closed. Sends each scheduled comment at the time that the user chose. |
+| `storage` | Saves the group rules, the settings, and the snippets of the user, in the browser. Saves the All or Unread selection, the chosen workspace, a copy of each row in Action needed or moved to a group, each scheduled comment until it is sent, and each comment that waits for a reply (for at most 30 days). Keeps the last list and the unread count in memory until Chrome closes, so the panel opens at once. |
+| `alarms` | Checks the unread count every minute, to show the count on the toolbar icon while the panel is closed. Sends each scheduled comment at the time that the user chose. Checks the threads that wait for a reply once an hour. |
 | `scripting` | Opens a selected page in the existing Notion tab without a reload, and reads which Notion account is active in that tab. |
-| Host permission `https://app.notion.com/*` | Loads the inbox from Notion, sends the archive and read updates that the user asks for, and posts the comments that the user schedules. A content script adds a clock button to the Notion comment box, and reads the comment box only when the user selects that button. The extension accesses no other site. |
+| Host permission `https://app.notion.com/*` | Loads the inbox from Notion, sends the archive and read updates that the user asks for, posts the comments that the user schedules, and checks the threads that wait for a reply once an hour. A content script adds buttons and page tweaks to Notion pages, and reads a comment box when the user selects the clock or snippet button, or sends a comment. The extension accesses no other site. |
 
 **Remote code:** No, I am not using remote code.
 
@@ -79,5 +85,5 @@ Help the user handle Notion notifications and comments: show the Notion inbox in
 ## Test instructions tab
 
 ```text
-Sign in at https://app.notion.com. To get a notification, ask a member to mention you in a comment. Select the extension icon to open the panel. Select a row to open the page. Point to a row, and select Action, Move, or Archive. To create a group, select Move, then New group. To schedule a reply, point to a comment row, select Reply later, and pick a time. To schedule a comment, type in a Notion comment box, select the clock next to Send, and pick a time. The panel lists both under Scheduled.
+Sign in at https://app.notion.com. To get a notification, ask a member to mention you in a comment. Select the extension icon to open the panel. Select a row to open the page. Point to a row, and select Action, Move, or Archive. To create a group, select Move, then New group. Point to a comment row, and select Reply. Select the gear to open the settings. To schedule a comment, type in a Notion comment box, select the clock next to Send, and pick a time. The panel lists it under Scheduled.
 ```
