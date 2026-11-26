@@ -1,8 +1,8 @@
 # notion-tweaks
 
-The source of Enhanced Notion, a Chrome extension that gives the Notion inbox groups, an "Action needed" section, and undo, and that sends Notion comments at a time that you choose. The extension is not affiliated with Notion Labs, Inc. See the [privacy policy](https://gist.github.com/AlexandrosLagios/f7af4c566213874c72fd5a5e0089923c). When you change `PRIVACY.md`, update the gist as well.
+The source of Enhanced Notion, a Chrome extension that gives the Notion inbox groups, an "Action needed" section, and undo, and that sends Notion comments at a time that you choose. The extension also adds settings with a switch for each feature, page tweaks, and copy buttons. The extension is not affiliated with Notion Labs, Inc. See the [privacy policy](https://gist.github.com/AlexandrosLagios/f7af4c566213874c72fd5a5e0089923c). When you change `PRIVACY.md`, update the gist as well.
 
-The extension adds a Chrome side panel for the Notion web app at `https://app.notion.com`. The panel shows the inbox notifications in groups. By default, each group collects the notifications of one database, and you can create your own groups in the panel. A content script adds a clock button to each Notion comment box. The extension uses internal Notion endpoints and props, so a Notion release can break the extension.
+The extension adds a Chrome side panel for the Notion web app at `https://app.notion.com`. The panel shows the inbox notifications in groups. By default, each group collects the notifications of one database, and you can create your own groups in the panel. A content script adds a clock button and a snippet button to each Notion comment box, and adds the page tweaks and the copy buttons to each Notion page. The extension uses internal Notion endpoints and props, so a Notion release can break the extension.
 
 ## Install
 
@@ -11,7 +11,7 @@ The extension adds a Chrome side panel for the Notion web app at `https://app.no
 3. Turn on "Developer mode".
 4. Select "Load unpacked", and select this directory.
 
-After a change, run `npm run build` again. After a change to `manifest.json`, `src/background.ts`, or `src/notion-api.ts`, select the reload icon of the extension on `chrome://extensions`. After a change to `src/content.ts`, `src/content-main.ts`, or `src/picker.ts`, reload the extension, and then reload each Notion tab. A Notion tab keeps the earlier content script until the tab reloads. After a change to another file, close the side panel and open the side panel again.
+After a change, run `npm run build` again. After a change to `manifest.json`, `src/background.ts`, or `src/notion-api.ts`, select the reload icon of the extension on `chrome://extensions`. After a change to `src/content.ts`, `src/content-main.ts`, `src/page-switches.ts`, `src/page-tools.ts`, or `src/picker.ts`, reload the extension, and then reload each Notion tab. A Notion tab keeps the earlier content script until the tab reloads. After a change to another file, close the side panel and open the side panel again.
 
 ## Groups
 
@@ -60,15 +60,31 @@ The toolbar icon and the badge next to the title show the number of unread notif
 
 The panel shows the last list at once when it opens, with "Updating…" in the header, and then loads the current list. When the unread count goes up, the panel loads the list again. The panel waits until the pointer leaves the panel, so the list does not change under the pointer. Like "Reload", this load removes the archived rows.
 
+## Settings
+
+To open the settings, select the gear button ("Settings") in the panel header. The dialog shows one switch for each feature, in three families. A change applies at once in the panel and in each open Notion tab.
+
+| Family | Switch | Default |
+| --- | --- | --- |
+| Inbox and comments | Send later button in the comment box | On |
+| Inbox and comments | Unread count on the toolbar icon | On |
+| Inbox and comments | Snippets in the comment box | On |
+| Inbox and comments | Waiting for a reply | On |
+| Copy and open | Copy buttons in the page header | On |
+| Copy and open | Open database pages as a full page | Off |
+| Page tweaks | Full width | Off |
+| Page tweaks | Small text | Off |
+| Page tweaks | Guide lines for list indents | On |
+| Page tweaks | Hide the page comment bar | Off |
+| Page tweaks | Full table cell text on hover | On |
+
+The switches that override a choice of Notion for a page or a view start off. The groups, "Reply", and "Edit" have no switch.
+
+The extension saves only the switches that you change, in `chrome.storage.sync`, so Chrome sync copies the switches to your other Chrome browsers. A switch whose Notion element changed does nothing. The other switches keep working. The dialog also holds the list of your snippets.
+
 ## Schedule a comment
 
-A scheduled comment posts as you, with your Notion session, at the time that you choose. A comment from the clock button keeps its mentions, links, and formatting. A reply from the panel takes plain text only.
-
-To reply later from the panel:
-
-1. Point to a row with a comment, and select "Reply later".
-2. Type the reply.
-3. Select a preset time, or select a date and a time, and then select "Schedule".
+A scheduled comment posts as you, with your Notion session, at the time that you choose. A comment from the clock button keeps its mentions, links, and formatting.
 
 To send a comment later from a Notion page:
 
@@ -78,11 +94,39 @@ To send a comment later from a Notion page:
 
 The extension clears the comment box. The "Scheduled" section at the top of the panel lists each comment that is not sent yet. To remove a comment, select "Cancel". The send time must be at least 1 minute ahead.
 
+To change the send time of a scheduled comment, select "Edit", and pick a time. To change the text, select "Cancel", and write the comment again.
+
 A comment posts only while Chrome is open. When Chrome is closed or the computer sleeps at the send time, and the time is more than 5 minutes ago, the comment does not post. The row shows "Not sent", with "Send now" and "Cancel". When Notion refuses a comment, the row shows the reason from Notion, and "Send now" tries again.
 
-A scheduled reply follows its thread, as a reply from Notion does. Keep a Notion tab open in Chrome when you schedule a reply from the panel, because the panel reads your Notion account from the tab.
-
 A comment on selected text posts without the highlight in the page text.
+
+### Reply from the panel
+
+Point to a row with a comment, and select "Reply". The Notion tab opens the thread, and puts the caret in the comment box. Select the send arrow to send now, or the clock to send later. When Notion shows no comment box within 5 seconds, the tab shows the thread, and you select the box.
+
+## Page tweaks
+
+The switches of the "Page tweaks" family change how each Notion page looks. "Full width" and "Small text" apply to every page. "Guide lines for list indents" draws a line beside the nested items of a bulleted list, a numbered list, and a to-do list. "Hide the page comment bar" hides the comment bar at the top of a page. The bar stays visible for a comment that the panel opens, so "Reply" and a click on a row still show the thread. "Full table cell text on hover" shows the whole text of a cut table cell in a tooltip when you point to the cell. A tweak relies on a Notion element, so a Notion release can stop the tweak.
+
+## Copy and open
+
+With "Copy buttons in the page header" on, each Notion page shows a "Copy" button in the top bar. Select "Markdown link" to copy `[Title](https://app.notion.com/p/<id>)`. Select "Page ID" to copy the id of the page with dashes. The button shows "Copied" or "Copy failed" for 2 seconds.
+
+With "Open database pages as a full page" on, a page that Notion opens as a peek opens as a full page instead. The switch overrides the "Open pages in" choice of each database view.
+
+## Snippets
+
+A snippet is text that you reuse in comments. To add a snippet, open the settings, select "Add a snippet", and type the text. To delete a snippet, select "Remove". A snippet holds plain text only. Chrome sync saves at most 8,192 bytes of snippets, and the dialog shows an error when the list is larger.
+
+To insert a snippet, select the snippet button ("Insert a snippet") next to the clock in a Notion comment box. Select a snippet in the menu. The menu shows the first line of each snippet. The text goes in at the caret. When Notion refuses the text, the extension copies the snippet, and the menu shows "Copied, paste with Cmd+V."
+
+## Waiting for a reply
+
+With "Waiting for a reply" on, the extension tracks each comment that mentions another person or a group. The extension tracks the comments that you send with the send arrow of Notion and with the clock button. The extension asks Notion every hour whether someone else replied in the thread.
+
+The "Waiting for a reply" section shows after "Scheduled". A thread shows in the section after 3 days without a reply. The row shows the page title, the age of your comment, and the comment text. To open the thread, select the row. To stop tracking a thread, select "Stop".
+
+A thread leaves the list when someone else replies, when the thread is resolved, when Notion has no record of the thread, and 30 days after your comment. The wait of 3 days has no setting. With the switch off, the extension tracks no new comment, and the panel hides the section. The stored entries stay.
 
 ## Publish
 
@@ -101,7 +145,7 @@ npm test
 npm run check
 ```
 
-The unit tests cover `src/grouping.ts`, `src/schedule.ts`, the comment requests of `src/notion-api.ts`, and `manifest.json`. Do the manual check below after a change to `src/notion-api.ts`, `src/panel.ts`, or `src/sidepanel.ts`:
+The unit tests cover `src/grouping.ts`, `src/schedule.ts`, `src/enhancements.ts`, `src/waiting.ts`, `src/page-tools.ts`, the comment requests of `src/notion-api.ts`, and `manifest.json`. Do the manual check below after a change to `src/notion-api.ts`, `src/panel.ts`, or `src/sidepanel.ts`:
 
 1. Run `npm run build`, load this directory as an unpacked extension, and open the panel.
 2. Select a row. Make sure that the Notion tab opens the page without a reload.
@@ -115,8 +159,17 @@ Do these checks too after a change to `src/background.ts` or `src/sidepanel.ts`:
 2. Open the panel. Make sure that the last list shows at once, with "Updating…" in the header.
 3. Select "Move" on a row in a database, and select a group under "All of <database>". Make sure that all the rows of the database move.
 
-Do these checks too after a change to `src/content.ts`, `src/content-main.ts`, `src/picker.ts`, `src/schedule.ts`, or the comment requests in `src/notion-api.ts`:
+Do these checks too after a change to `src/content.ts`, `src/content-main.ts`, `src/page-switches.ts`, `src/page-tools.ts`, `src/picker.ts`, `src/schedule.ts`, `src/enhancements.ts`, or the comment requests in `src/notion-api.ts`:
 
-1. Reload the Notion tab. Make sure that each comment box shows the clock button next to the send button.
+1. Reload the Notion tab. Make sure that each comment box shows the snippet button and the clock button next to the send button.
 2. Type a reply in a thread, select the clock button, and schedule the reply 2 minutes ahead. Make sure that the reply posts at that time.
-3. Select "Reply later" on a row in the panel, and schedule a reply 2 minutes ahead. Make sure that the reply posts at that time.
+3. Select "Edit" on a scheduled row, and pick a later time. Make sure that the comment posts at the new time.
+4. Point to a row with a comment, and select "Reply". Make sure that the Notion tab opens the thread and puts the caret in the comment box.
+5. Open the settings, and turn each switch on and off. Make sure that the change applies in the open Notion tab without a reload, and that a switch that is off removes its button or tweak.
+6. Add a snippet in the settings. Select the snippet button in a comment box, and select the snippet. Make sure that the text goes in at the caret.
+
+Do these checks too after a change to the copy buttons, the full page switch, or `src/waiting.ts`:
+
+1. Select "Copy" in the page header. Select "Markdown link", and paste. Select "Page ID", and paste. Make sure that the page id has dashes.
+2. Turn on "Open database pages as a full page", and select a page in a database. Make sure that the page opens as a full page.
+3. Send a comment with a mention. Make sure that the comment is in `waitingForReply` in `chrome.storage.local`. Reply from another account. Make sure that the entry leaves the list at the next hourly check.

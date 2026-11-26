@@ -17,11 +17,11 @@ The extension reads these items from your Notion account:
 
 The extension uses these items only to show your inbox and to do what you ask, such as to archive a notification, to mark a notification as read, or to send a comment.
 
-On a Notion page, the extension reads a comment box only when you select its clock button. The extension reads no other page content.
+On a Notion page, the extension reads a comment box when you select its clock button or its snippet button, and when you send a comment, to find a mention. The extension reads the page title and the page URL for the copy buttons, and the text of a table cell under the pointer for its tooltip. The extension reads no other page content.
 
 ## Where the data goes
 
-The extension sends requests only to `https://app.notion.com`, with your existing Notion session. At the time that you choose, the extension posts your scheduled comment as you. Every minute, the extension asks Notion for the unread count of the workspace that the panel showed last. The extension has no server of its own. The extension sends no data to the developer or to any other party. The extension contains no analytics, no advertising, and no tracking.
+The extension sends requests only to `https://app.notion.com`, with your existing Notion session. At the time that you choose, the extension posts your scheduled comment as you. Every minute, the extension asks Notion for the unread count of the workspace that the panel showed last. Every hour, the extension asks Notion for the comments of each thread that waits for a reply. The extension has no server of its own. The extension sends no data to the developer or to any other party. The extension contains no analytics, no advertising, and no tracking.
 
 ## What the extension stores
 
@@ -32,6 +32,8 @@ The extension stores these items in your browser:
 - The last list that the panel showed, the names of your workspaces, and the unread count, in `chrome.storage.session`. Chrome keeps this storage in memory, and clears it when Chrome closes.
 - Each scheduled comment, in `chrome.storage.local`, until the extension sends the comment or you cancel it. The entry holds the comment text, the page title and path, the ids of the comment target, and the send time.
 - Your group rules, in `chrome.storage.sync`. If you turn on Chrome sync, Google syncs these rules between your Chrome browsers.
+- Your settings and your snippets, in `chrome.storage.sync`.
+- Each comment that waits for a reply, in `chrome.storage.local`, for at most 30 days. The entry holds the comment text, the page title and path, and the ids of the thread.
 
 To delete all these items, remove the extension from Chrome.
 
