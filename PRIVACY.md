@@ -1,6 +1,6 @@
 # Privacy policy for Enhanced Notion
 
-Effective date: 2026-11-09
+Effective date: 2026-11-27
 
 Enhanced Notion is a Chrome extension that shows your Notion inbox in a side panel, and sends your Notion comments at a time that you choose. The extension is not affiliated with Notion Labs, Inc.
 
