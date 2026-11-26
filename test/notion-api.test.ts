@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spacesOf, postComment } from '../src/notion-api.ts';
+import { createHash } from 'node:crypto';
+import { spacesOf, postComment, seenRecordIdOf } from '../src/notion-api.ts';
 import captures from './fixtures/comment-requests.json' with { type: 'json' };
 
 const space = (name: string) => ({ spaceId: 'x', value: { value: { name }, role: 'editor' } });
@@ -57,24 +58,26 @@ const postReply = (userId: string) =>
       requestId: reply.body.requestId,
       transactionId: replyTransaction.id,
       discussionId: 'unused',
-      seenRecordId: 'unused',
       commentId: replyComment.pointer.id,
       now: CREATED_TIME,
     },
   );
 
-test('postComment sends the reply operations of the Notion web client, without the seen-record updates', async () => {
-  const [{ url, init }] = await postReply(USER_ID);
-  const operations = structuredClone(replyTransaction.operations).filter(
-    (operation) => operation.pointer.table !== 'user_seen_record',
-  );
-  // The web client stamps the last edit 1 ms after the creation.
-  (operations.at(-1)!.args as { last_edited_time: number }).last_edited_time = CREATED_TIME;
-  assert.equal(url, `https://app.notion.com/api/v3/${reply.endpoint}`);
-  assert.deepEqual(JSON.parse(init.body as string), {
-    requestId: reply.body.requestId,
-    transactions: [{ id: replyTransaction.id, spaceId: replyTransaction.spaceId, operations }],
-  });
+test('the seen record id is the MD5 hash that Notion derives from the thread and the user', () => {
+  const discussionId = 'd1a00000-0000-4000-8000-000000000001';
+  const userId = 'a1b00000-0000-4000-8000-000000000002';
+  const hash = createHash('md5').update(`discussion:${discussionId}:${userId}`).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x40;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.toString('hex');
+  const expected = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  assert.equal(seenRecordIdOf(discussionId, userId), expected);
+});
+
+test('postComment leaves out the seen record updates when the account is unknown', async () => {
+  const [{ init }] = await postReply('any-user');
+  const operations: Operation[] = JSON.parse(init.body as string).transactions[0].operations;
+  assert.equal(operations.some(({ pointer }) => pointer.table === 'user_seen_record'), false);
 });
 
 type Operation = { command: string; pointer: { table: string; id: string }; args: Record<string, unknown> };
@@ -92,21 +95,15 @@ const withCreationTimes = (operations: Operation[], createdTime: number) =>
           : operation,
     );
 
+// A reply that leaves out the follow update fails in a thread that the user does not follow.
 test('postComment follows the thread with the seen record of the user, as the Notion web client does', async () => {
+  const [{ url, init }] = await postReply(USER_ID);
   const operations = replyTransaction.operations as Operation[];
-  const seenRecordId = operations.find(({ pointer }) => pointer.table === SEEN_TABLE)!.pointer.id;
-  const [{ init }] = await capturePost(
-    { userId: USER_ID, spaceId: replyTransaction.spaceId, discussionId: replyComment.args.parent_id, seenRecordId, text: 'test 2' },
-    {
-      requestId: reply.body.requestId,
-      transactionId: replyTransaction.id,
-      discussionId: 'unused',
-      seenRecordId: 'unused',
-      commentId: replyComment.pointer.id,
-      now: CREATED_TIME,
-    },
-  );
-  assert.deepEqual(JSON.parse(init.body as string).transactions[0].operations, withCreationTimes(operations, CREATED_TIME));
+  assert.equal(url, `https://app.notion.com/api/v3/${reply.endpoint}`);
+  assert.deepEqual(JSON.parse(init.body as string), {
+    requestId: reply.body.requestId,
+    transactions: [{ id: replyTransaction.id, spaceId: replyTransaction.spaceId, operations: withCreationTimes(operations, CREATED_TIME) }],
+  });
 });
 
 test('postComment picks the account and the workspace with the headers of the Notion web client', async () => {
@@ -136,7 +133,6 @@ async function postNewDiscussion(capture: Capture, text: string, quote?: string)
       requestId: capture.body.requestId,
       transactionId: transaction.id,
       discussionId: discussion.pointer.id,
-      seenRecordId: operations.find(({ pointer }) => pointer.table === SEEN_TABLE)!.pointer.id,
       commentId: comment.pointer.id,
       now: comment.args.created_time as number,
     },

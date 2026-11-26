@@ -9,16 +9,6 @@ interface Fiber {
 
 type Draft = [string, unknown[]?][];
 
-const childOf = (node: any, key: string) => (node instanceof Map ? node.get(key) : node?.[key]);
-
-// The seen record of the user in the thread also holds the follow state, and only the page cache holds its id.
-function seenRecordIdOf(environment: any, userId: string, discussionId: string): string | undefined {
-  const path = ['inMemoryRecordCache', 'data', 'data', userId, 'inner', 'data', 'user_seen_record'];
-  const table = path.reduce(childOf, environment.defaultRecordCache);
-  const records = table instanceof Map ? [...table.values()] : Object.values(table ?? {});
-  return records.map((entry: any) => entry?.value?.value ?? entry?.value).find((record) => record?.parent_id === discussionId)?.id;
-}
-
 const quoteOf = (blockId: string) =>
   [...document.querySelectorAll(`[data-block-id="${blockId}"] .notion-temporary-comment`)]
     .map(({ textContent }) => textContent)
@@ -43,12 +33,7 @@ function readTarget(box: Element) {
   return {
     userId,
     spaceId,
-    ...(inReplyToDiscussionId
-      ? {
-          discussionId: inReplyToDiscussionId,
-          seenRecordId: seenRecordIdOf(discussionInputStore.environment, userId, inReplyToDiscussionId),
-        }
-      : { blockId: blockStore.id, quote: quoteOf(blockStore.id) }),
+    ...(inReplyToDiscussionId ? { discussionId: inReplyToDiscussionId } : { blockId: blockStore.id, quote: quoteOf(blockStore.id) }),
     // The textbox shows a mention by name, and the draft shows only a mention token.
     text: box.querySelector<HTMLElement>('[role=textbox]')?.innerText.trim() || draft.map(([text]) => text).join(''),
     richText: draft,

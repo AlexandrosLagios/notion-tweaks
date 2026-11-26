@@ -2,7 +2,7 @@ import type { NotificationLog } from './grouping.ts';
 
 const NOTION_ORIGIN = 'https://app.notion.com';
 const ACTIVE_USER_COOKIE = 'notion_user_id';
-const ANY_USER = 'any-user';
+export const ANY_USER = 'any-user';
 export const INBOX_TYPE = {
   ALL: 'unread_and_read',
   UNREAD: 'unread_only',
@@ -179,12 +179,54 @@ export function markNotificationsRead(spaceId: string, notificationIds: string[]
   return updateNotifications(spaceId, notificationIds.map((id) => ({ id, args: { read: true } })));
 }
 
+const MD5_SHIFTS = [
+  [7, 12, 17, 22],
+  [5, 9, 14, 20],
+  [4, 11, 16, 23],
+  [6, 10, 15, 21],
+];
+const MD5_CONSTANTS = Array.from({ length: 64 }, (_, index) => Math.floor(Math.abs(Math.sin(index + 1)) * 2 ** 32));
+
+// Web Crypto has no MD5, and Notion derives the id of a seen record from an MD5 hash.
+function md5(text: string) {
+  const bytes = new TextEncoder().encode(text);
+  const wordCount = (((bytes.length + 8) >>> 6) + 1) * 16;
+  const words = new Uint32Array(wordCount);
+  bytes.forEach((byte, index) => (words[index >> 2] |= byte << ((index % 4) * 8)));
+  words[bytes.length >> 2] |= 0x80 << ((bytes.length % 4) * 8);
+  words[wordCount - 2] = bytes.length * 8;
+  const state = new Uint32Array([0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]);
+  for (let offset = 0; offset < wordCount; offset += 16) {
+    let [a, b, c, d] = state;
+    for (let step = 0; step < 64; step++) {
+      const round = step >> 4;
+      const mix = [(b & c) | (~b & d), (d & b) | (~d & c), b ^ c ^ d, c ^ (b | ~d)][round];
+      const word = words[offset + ([step, 5 * step + 1, 3 * step + 5, 7 * step][round] % 16)];
+      const sum = (a + mix + MD5_CONSTANTS[step] + word) >>> 0;
+      const shift = MD5_SHIFTS[round][step % 4];
+      [a, d, c, b] = [d, c, b, (b + ((sum << shift) | (sum >>> (32 - shift)))) >>> 0];
+    }
+    [a, b, c, d].forEach((value, index) => (state[index] += value));
+  }
+  const view = new DataView(new ArrayBuffer(16));
+  state.forEach((value, index) => view.setUint32(index * 4, value, true));
+  return new Uint8Array(view.buffer);
+}
+
+// The seen record of the user in a discussion also holds the follow state. Notion derives its id like a version 4 UUID.
+export function seenRecordIdOf(discussionId: string, userId: string) {
+  const bytes = md5(`discussion:${discussionId}:${userId}`);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 // A reply goes into a discussion. A new comment starts a discussion on a block, and quotes the selected text, if any.
-// The seen record of the user in a discussion also holds the follow state. Its id is random, so only a Notion page knows it.
 // The panel shows the text. A comment from a Notion comment box also keeps the rich text, with its mentions, links, and formatting.
 export type RichText = [string, unknown[]?][];
 export type Comment = { userId: string; spaceId: string; text: string; richText?: RichText } & (
-  | { discussionId: string; seenRecordId?: string }
+  | { discussionId: string }
   | { blockId: string; quote?: string }
 );
 
@@ -199,7 +241,6 @@ interface Ids {
   requestId: string;
   transactionId: string;
   discussionId: string;
-  seenRecordId: string;
   commentId: string;
   now: number;
 }
@@ -208,13 +249,12 @@ const newIds = (): Ids => ({
   requestId: crypto.randomUUID(),
   transactionId: crypto.randomUUID(),
   discussionId: crypto.randomUUID(),
-  seenRecordId: crypto.randomUUID(),
   commentId: crypto.randomUUID(),
   now: Date.now(),
 });
 
-// The same operations as the Notion web client. A reply without the seen record id leaves out the follow update,
-// and Notion refuses such a reply in a thread that the user does not follow.
+// The same operations as the Notion web client. Notion refuses a reply without the follow update in a thread
+// that the user does not follow, and an unknown account has no seen record id.
 // ponytail: a quoted comment has no highlight in the block text, because Notion writes the highlight as a CRDT operation.
 export function postComment(target: Comment, ids = newIds()) {
   const { userId, spaceId, text } = target;
@@ -224,7 +264,7 @@ export function postComment(target: Comment, ids = newIds()) {
   const discussion = { table: 'discussion', id: discussionId, spaceId };
   const comment = { table: 'comment', id: commentId, spaceId };
   const createdBy = { created_by_id: userId, created_by_table: 'notion_user' };
-  const seenRecordId = isReply ? target.seenRecordId : ids.seenRecordId;
+  const seenRecordId = userId === ANY_USER ? undefined : seenRecordIdOf(discussionId, userId);
   const seen = { table: 'user_seen_record', id: seenRecordId!, spaceId };
   const seenRecord = { user_id: userId, space_id: spaceId, parent_id: discussionId, parent_table: 'discussion' };
   const operations: Operation[] = [

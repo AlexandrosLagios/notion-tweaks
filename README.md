@@ -80,7 +80,7 @@ The extension clears the comment box. The "Scheduled" section at the top of the 
 
 A comment posts only while Chrome is open. When Chrome is closed or the computer sleeps at the send time, and the time is more than 5 minutes ago, the comment does not post. The row shows "Not sent", with "Send now" and "Cancel". When Notion refuses a comment, the row shows the reason from Notion, and "Send now" tries again.
 
-A reply from the panel can fail in a thread that you do not follow, because only the Notion page knows your follow state. Cancel that reply, and schedule the reply from the page with the clock button.
+A scheduled reply follows its thread, as a reply from Notion does. Keep a Notion tab open in Chrome when you schedule a reply from the panel, because the panel reads your Notion account from the tab.
 
 A comment on selected text posts without the highlight in the page text.
 

@@ -5,7 +5,7 @@ import type { ScheduledComment } from './schedule.ts';
 const UNREAD_ALARM = 'unread-count';
 const BADGE_COLOR = '#2383e2';
 const DECISION_BADGE_COLOR = '#d9730d';
-const NOT_FOLLOWED_HINT = 'If you do not follow this thread, cancel this reply and schedule it from the page with the clock button.';
+const UNKNOWN_ACCOUNT_HINT = 'Open Notion in a Chrome tab, cancel this comment, and schedule the comment again.';
 const { SCHEDULE_KEY, STATUS, readSchedule, saveSchedule } = NotionTweaksSchedule;
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
@@ -56,8 +56,8 @@ async function send(id: string, onlyIfOnTime: boolean) {
   try {
     await NotionTweaksApi.postComment(entry);
   } catch (error) {
-    // The panel cannot read the seen record id, so its reply fails in a thread that the user does not follow.
-    const hint = 'discussionId' in entry && !entry.seenRecordId ? ` ${NOT_FOLLOWED_HINT}` : '';
+    // Without a Notion tab, the panel knows no account, so a reply cannot follow its thread.
+    const hint = entry.userId === NotionTweaksApi.ANY_USER ? ` ${UNKNOWN_ACCOUNT_HINT}` : '';
     const failed = { ...entry, status: STATUS.FAILED, error: (error as Error).message + hint };
     await saveSchedule(NotionTweaksSchedule.addEntry(await readSchedule(), failed));
   }
