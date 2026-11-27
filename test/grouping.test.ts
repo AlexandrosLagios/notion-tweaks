@@ -199,9 +199,68 @@ test('groupNotifications links to the block that mentions you, even when an olde
   assert.equal(group.items[0].discussionId, 'd9000000-0000-4000-8000-000000000009');
 });
 
-test('groupNotifications links to the discussion of the activity', () => {
+test('groupNotifications links to the newest comment of the activity, in its discussion', () => {
   const sprint = groupsFor(RULES_TEXT)[0].items.find((item) => item.id === B2)!;
-  assert.equal(sprint.path, '/p/a2000000000040008000000000000002?d=d2a00000000040008000000000000002');
+  assert.equal(sprint.path, '/p/a2000000000040008000000000000002?d=d2a00000000040008000000000000002&c=c0200000000040008000000000000002');
+  assert.equal(sprint.rootCommentId, undefined);
+});
+
+const THREAD_PAGE = 'a9000000-0000-4000-8000-000000000009';
+const PAGE_DISCUSSION = 'd9000000-0000-4000-8000-000000000009';
+const ROOT = 'c9000000-0000-4000-8000-000000000001';
+const REPLY = 'c9000000-0000-4000-8000-000000000002';
+const OLDER = 'c9000000-0000-4000-8000-000000000003';
+const compact = (id: string) => id.replaceAll('-', '');
+
+// One page discussion holds every thread of the page. A reply points at the root comment of its thread.
+function pageThreadRow(edits: object[]) {
+  const value = (fields: object) => ({ value: { value: fields } });
+  const [group] = groupNotifications(
+    {
+      notificationIds: ['n1'],
+      recordMap: {
+        notification: { n1: value({ id: 'n1', navigable_block_id: THREAD_PAGE, activity_id: 'a1', read: false, end_time: '1', type: 'commented' }) },
+        activity: { a1: value({ id: 'a1', type: 'commented', discussion_id: PAGE_DISCUSSION, edits }) },
+        discussion: { [PAGE_DISCUSSION]: value({ id: PAGE_DISCUSSION, parent_id: THREAD_PAGE, nav_parent_id: THREAD_PAGE, parent_table: 'block' }) },
+        comment: {
+          [ROOT]: value({ id: ROOT, alive: true, text: [['Root']] }),
+          [REPLY]: value({ id: REPLY, alive: true, reply_to_id: ROOT, reply_to_table: 'comment', text: [['Reply']] }),
+          [OLDER]: value({ id: OLDER, alive: true, text: [['Older']] }),
+        },
+      },
+    },
+    [],
+    {},
+  );
+  return group.items[0];
+}
+const created = (commentId: string, timestamp: number) => ({ type: 'comment-created', timestamp, comment_id: commentId });
+
+test('groupNotifications links a thread reply to its comment, and keeps the root of its thread for Reply', () => {
+  const row = pageThreadRow([created(ROOT, 1), created(REPLY, 2)]);
+  assert.equal(row.path, `/p/${compact(THREAD_PAGE)}?d=${compact(PAGE_DISCUSSION)}&c=${compact(REPLY)}`);
+  assert.equal(row.rootCommentId, ROOT);
+});
+
+test('groupNotifications keeps a new root comment of a page discussion as the root of its own thread', () => {
+  assert.equal(pageThreadRow([created(ROOT, 1)]).rootCommentId, ROOT);
+});
+
+test('groupNotifications reads the thread of a reply from the comment data when the comment record is missing', () => {
+  const missing = 'c9000000-0000-4000-8000-000000000009';
+  const edit = { ...created(missing, 2), comment_data: { alive: true, reply_to_id: ROOT, text: [['Reply']] } };
+  assert.equal(pageThreadRow([created(ROOT, 1), edit]).rootCommentId, ROOT);
+  assert.equal(pageThreadRow([created(ROOT, 1), created(missing, 2)]).rootCommentId, undefined);
+});
+
+test('groupNotifications links to the newest comment that still exists, not to a deleted one', () => {
+  const row = pageThreadRow([created(REPLY, 1), { type: 'comment-deleted', timestamp: 2, comment_id: OLDER }]);
+  assert.equal(row.path, `/p/${compact(THREAD_PAGE)}?d=${compact(PAGE_DISCUSSION)}&c=${compact(REPLY)}`);
+});
+
+test('groupNotifications skips a comment that Notion deleted with a deletion time', () => {
+  const row = pageThreadRow([created(OLDER, 1), { type: 'comment-deleted', timestamp: 2, comment_data: { alive: true, deleted_at: 2, text: [['Gone']] } }]);
+  assert.equal(row.preview, 'Older');
 });
 
 test('groupNotifications links to the page when the row has no discussion', () => {

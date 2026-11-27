@@ -1,4 +1,4 @@
-// Pure helpers of the comment box script for the page URL. The script loads this module at run time.
+// Pure helpers for the page URL. The comment box script loads this module at run time, and the panel and the worker import it.
 
 const COMPACT_ID = /^[0-9a-f]{32}$/i;
 
@@ -14,3 +14,7 @@ export function peekPageId(search: string) {
   const id = new URLSearchParams(search).get('p')?.replaceAll('-', '');
   return id && COMPACT_ID.test(id) ? id.toLowerCase() : undefined;
 }
+
+// Notion opens the discussion of d=, and expands the thread of the comment in c=, with the reply box of that thread.
+export const threadQuery = (discussionId: string, commentId?: string) =>
+  `?d=${discussionId.replaceAll('-', '')}${commentId ? `&c=${commentId.replaceAll('-', '')}` : ''}`;

@@ -1,4 +1,4 @@
-import type { Comment } from './notion-api.ts';
+import type { Comment, ThreadRef } from './notion-api.ts';
 import type { ScheduledComment } from './schedule.ts';
 
 // A content script cannot import a module statically, so the script loads the picker module at its first use.
@@ -239,9 +239,6 @@ function clearDraft(box: HTMLElement) {
 
 const pageTitle = () => document.title.replace(/^\(\d+\) /, '').replace(/ \| Notion$/, '');
 
-const pagePath = (comment: Comment) =>
-  location.pathname + ('discussionId' in comment ? `?d=${comment.discussionId.replaceAll('-', '')}` : '');
-
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 async function sendLater(box: HTMLElement, clock: HTMLButtonElement) {
@@ -256,7 +253,7 @@ async function sendLater(box: HTMLElement, clock: HTMLButtonElement) {
       id: crypto.randomUUID(),
       sendAt,
       title: pageTitle(),
-      path: pagePath(comment),
+      path: location.pathname,
       status: 'pending',
     }),
   );
@@ -355,24 +352,32 @@ const markDiscussionLink = () =>
 
 const compactId = (id: string) => id.replaceAll('-', '');
 
-// The panel opens the thread first, so the script waits for the reply box of the thread to render.
-function focusReply(discussionId: string) {
+const sameId = (a: string | undefined, b: string | undefined) => Boolean(a && b) && compactId(a!) === compactId(b!);
+
+// The panel opens the thread first, so the script waits for the reply box of the thread to render. A thread of a page
+// discussion has its own box. When that box does not render in time, the box of the discussion takes the reply: the box
+// without a thread first, so the reply does not land in another thread.
+function focusReply({ discussionId, rootCommentId }: ThreadRef) {
   const deadline = Date.now() + FOCUS_TIMEOUT_MS;
   const tryFocus = () => {
-    const box = [...document.querySelectorAll<HTMLElement>('.notion-discussion-input')].find((candidate) => {
-      const target = readTarget(candidate);
-      return target && 'discussionId' in target && compactId(target.discussionId) === compactId(discussionId);
+    const timedOut = Date.now() >= deadline;
+    const replies = [...document.querySelectorAll<HTMLElement>('.notion-discussion-input')].flatMap((box) => {
+      const target = readTarget(box);
+      return target && 'discussionId' in target ? [{ box, target }] : [];
     });
-    const textbox = box?.querySelector<HTMLElement>('[role=textbox]');
+    const inDiscussion = replies.filter(({ target }) => sameId(target.discussionId, discussionId));
+    const inThread = rootCommentId ? replies.find(({ target }) => sameId(target.rootCommentId, rootCommentId)) : undefined;
+    const fallback = !rootCommentId || timedOut ? (inDiscussion.find(({ target }) => !target.rootCommentId) ?? inDiscussion[0]) : undefined;
+    const textbox = (inThread ?? fallback)?.box.querySelector<HTMLElement>('[role=textbox]');
     textbox?.focus();
-    if (document.activeElement !== textbox && Date.now() < deadline) {
+    if (document.activeElement !== textbox && !timedOut) {
       setTimeout(tryFocus, FOCUS_POLL_MS);
     }
   };
   tryFocus();
 }
 
-chrome.runtime.onMessage.addListener((message: { focusReply?: string }, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: { focusReply?: ThreadRef }, _sender, sendResponse) => {
   if (message.focusReply) {
     focusReply(message.focusReply);
     sendResponse(true);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spacesOf, postComment, seenRecordIdOf, loadRecords } from '../src/notion-api.ts';
+import { spacesOf, postComment, seenRecordIdOf, loadRecords, isThreaded } from '../src/notion-api.ts';
 import captures from './fixtures/comment-requests.json' with { type: 'json' };
 
 const space = (name: string) => ({ spaceId: 'x', value: { value: { name }, role: 'editor' } });
@@ -36,11 +36,21 @@ const USER_ID = reply.headers['x-notion-active-user-header'];
 type Comment = Parameters<typeof postComment>[0];
 type Ids = Parameters<typeof postComment>[1];
 
-async function capturePost(comment: Comment, ids: Ids) {
-  const calls: { url: string; init: RequestInit }[] = [];
+type Records = Record<string, Record<string, object>>;
+
+// The record loads answer from the given records, and the saves answer with an empty body.
+async function capturePost(comment: Comment, ids: Ids, records: Records = {}) {
+  const saves: { url: string; init: RequestInit }[] = [];
+  const loads: string[] = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
-    calls.push({ url: String(url), init: init! });
+    if (String(url).endsWith('/syncRecordValuesMain')) {
+      const [{ pointer }] = JSON.parse(init!.body as string).requests;
+      loads.push(pointer.table);
+      const values = Object.entries(records[pointer.table] ?? {}).map(([id, value]) => [id, { value: { value } }]);
+      return new Response(JSON.stringify({ recordMap: { [pointer.table]: Object.fromEntries(values) } }));
+    }
+    saves.push({ url: String(url), init: init! });
     return new Response('{}');
   };
   try {
@@ -48,7 +58,7 @@ async function capturePost(comment: Comment, ids: Ids) {
   } finally {
     globalThis.fetch = realFetch;
   }
-  return calls;
+  return { saves, loads };
 }
 
 const postReply = (userId: string) =>
@@ -75,7 +85,7 @@ test('the seen record id is the MD5 hash that Notion derives from the thread and
 });
 
 test('postComment leaves out the seen record updates when the account is unknown', async () => {
-  const [{ init }] = await postReply('any-user');
+  const { saves: [{ init }] } = await postReply('any-user');
   const operations: Operation[] = JSON.parse(init.body as string).transactions[0].operations;
   assert.equal(operations.some(({ pointer }) => pointer.table === 'user_seen_record'), false);
 });
@@ -97,7 +107,7 @@ const withCreationTimes = (operations: Operation[], createdTime: number) =>
 
 // A reply that leaves out the follow update fails in a thread that the user does not follow.
 test('postComment follows the thread with the seen record of the user, as the Notion web client does', async () => {
-  const [{ url, init }] = await postReply(USER_ID);
+  const { saves: [{ url, init }] } = await postReply(USER_ID);
   const operations = replyTransaction.operations as Operation[];
   assert.equal(url, `https://app.notion.com/api/v3/${reply.endpoint}`);
   assert.deepEqual(JSON.parse(init.body as string), {
@@ -107,14 +117,14 @@ test('postComment follows the thread with the seen record of the user, as the No
 });
 
 test('postComment picks the account and the workspace with the headers of the Notion web client', async () => {
-  const [{ init }] = await postReply(USER_ID);
+  const { saves: [{ init }] } = await postReply(USER_ID);
   const headers = init.headers as Record<string, string>;
   assert.equal(headers['x-notion-active-user-header'], USER_ID);
   assert.equal(headers['x-notion-space-id'], reply.headers['x-notion-space-id']);
 });
 
 test('postComment sends no account header when the account is unknown', async () => {
-  const [{ init }] = await postReply('any-user');
+  const { saves: [{ init }] } = await postReply('any-user');
   assert.equal('x-notion-active-user-header' in (init.headers as Record<string, string>), false);
 });
 
@@ -127,7 +137,7 @@ async function postNewDiscussion(capture: Capture, text: string, quote?: string)
   const operations = transaction.operations as Operation[];
   const discussion = operations.find(({ command, pointer }) => command === 'update' && pointer.table === 'discussion')!;
   const comment = operations.find(({ command, pointer }) => command === 'set' && pointer.table === 'comment')!;
-  const [{ init }] = await capturePost(
+  const { saves: [{ init }] } = await capturePost(
     { userId: USER_ID, spaceId: transaction.spaceId, blockId: discussion.args.parent_id as string, text, ...(quote && { quote }) },
     {
       requestId: capture.body.requestId,
@@ -155,7 +165,7 @@ test('postComment quotes the selected text of a new comment, without the text hi
 
 test('postComment posts the rich text of the draft, with its mentions, links, and formatting', async () => {
   const richText: [string, string[][]?][] = [['Hi '], ['‣', [['u', 'u1']]], [' see '], ['docs', [['a', 'https://example.com']]], [' now', [['b']]]];
-  const [{ init }] = await capturePost(
+  const { saves: [{ init }] } = await capturePost(
     { userId: USER_ID, spaceId: 's1', discussionId: 'd1', text: 'Hi @Maria see docs now', richText },
     undefined,
   );
@@ -169,7 +179,7 @@ test('a server error says that Notion did not answer, because Notion did not cha
   globalThis.fetch = async () => new Response('<html>Bad gateway</html>', { status: 502 });
   try {
     await assert.rejects(
-      postComment({ userId: USER_ID, spaceId: 's1', discussionId: 'd1', text: 'x' }),
+      postComment({ userId: USER_ID, spaceId: 's1', blockId: 'b1', text: 'x' }),
       { message: 'Notion did not answer saveTransactionsFanout (HTTP 502). Try again in a minute.' },
     );
   } finally {
@@ -181,7 +191,7 @@ test('a refused request carries the reason that Notion gives', async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ name: 'ValidationError', message: 'Invalid input.' }), { status: 400 });
   try {
-    await assert.rejects(postComment({ userId: USER_ID, spaceId: 's1', discussionId: 'd1', text: 'x' }), /HTTP 400: Invalid input\./);
+    await assert.rejects(postComment({ userId: USER_ID, spaceId: 's1', blockId: 'b1', text: 'x' }), /HTTP 400: Invalid input\./);
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -213,7 +223,7 @@ test('loadRecords sends no request for an empty list', async () => {
 
 test('postComment resolves with the id of the thread', async () => {
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response('{}');
+  globalThis.fetch = async () => new Response(JSON.stringify({ recordMap: {} }));
   try {
     assert.equal(await postComment({ userId: USER_ID, spaceId: 's1', discussionId: 'd1', text: 'x' }), 'd1');
   } finally {
@@ -231,4 +241,58 @@ test('loadRecords rejects a response without a record map, and accepts a record 
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+const PAGE = 'a1000000-0000-4000-8000-000000000001';
+const PAGE_DISCUSSION = 'd1000000-0000-4000-8000-000000000001';
+const pageDiscussion = { id: PAGE_DISCUSSION, type: 'default', parent_id: PAGE, nav_parent_id: PAGE, comments: ['c1', 'c2', 'c3'] };
+const threadComments = { c1: { id: 'c1' }, c2: { id: 'c2', reply_to_id: 'c1' }, c3: { id: 'c3', resolved: true } };
+
+type PathOperation = Operation & { path: string[] };
+const operationsOf = ({ init }: { init: RequestInit }): PathOperation[] => JSON.parse(init.body as string).transactions[0].operations;
+const resolvedChanges = (operations: PathOperation[]) => operations.filter(({ path }) => path[0] === 'resolved');
+
+test('a discussion on the page has threads, and a discussion on a block, a property, or a suggestion has none', () => {
+  assert.equal(isThreaded(pageDiscussion), true);
+  assert.equal(isThreaded({ ...pageDiscussion, parent_id: 'b1000000-0000-4000-8000-000000000001' }), false);
+  assert.equal(isThreaded({ ...pageDiscussion, property_id: 'title' }), false);
+  assert.equal(isThreaded({ ...pageDiscussion, type: 'suggestion' }), false);
+  assert.equal(isThreaded({ comments: ['c1'] }), false);
+});
+
+test('a reply in a thread names the root comment of the thread, as the Notion web client does', async () => {
+  const { saves, loads } = await capturePost(
+    { userId: USER_ID, spaceId: 's1', discussionId: PAGE_DISCUSSION, rootCommentId: 'c1', text: 'x' },
+    undefined,
+  );
+  const created = operationsOf(saves[0]).find(({ command, pointer }) => command === 'set' && pointer.table === 'comment')!;
+  assert.equal(created.args.reply_to_id, 'c1');
+  assert.equal(created.args.reply_to_table, 'comment');
+  assert.deepEqual(loads, []);
+});
+
+test('a new comment in a resolved page discussion reopens the discussion and resolves the open threads, as the Notion web client does', async () => {
+  const { saves } = await capturePost(
+    { userId: USER_ID, spaceId: 's1', discussionId: PAGE_DISCUSSION, text: 'x' },
+    undefined,
+    { discussion: { [PAGE_DISCUSSION]: { ...pageDiscussion, resolved: true } }, comment: threadComments },
+  );
+  assert.deepEqual(resolvedChanges(operationsOf(saves[0])), [
+    { pointer: { table: 'comment', id: 'c1', spaceId: 's1' }, path: ['resolved'], command: 'set', args: true },
+    { pointer: { table: 'discussion', id: PAGE_DISCUSSION, spaceId: 's1' }, path: ['resolved'], command: 'set', args: false },
+  ]);
+  const created = operationsOf(saves[0]).find(({ command, pointer }) => command === 'set' && pointer.table === 'comment')!;
+  assert.equal('reply_to_id' in created.args, false);
+});
+
+test('a new comment in an open page discussion, or in a resolved discussion on a block, changes no resolved state', async () => {
+  const post = (discussion: object) =>
+    capturePost({ userId: USER_ID, spaceId: 's1', discussionId: PAGE_DISCUSSION, text: 'x' }, undefined, {
+      discussion: { [PAGE_DISCUSSION]: discussion },
+      comment: threadComments,
+    });
+  const open = await post(pageDiscussion);
+  const onBlock = await post({ ...pageDiscussion, resolved: true, parent_id: 'b1000000-0000-4000-8000-000000000001' });
+  assert.deepEqual(resolvedChanges(operationsOf(open.saves[0])), []);
+  assert.deepEqual(resolvedChanges(operationsOf(onBlock.saves[0])), []);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageIdOf, dashedId, markdownLink, peekPageId } from '../src/page-tools.ts';
+import { pageIdOf, dashedId, markdownLink, peekPageId, threadQuery } from '../src/page-tools.ts';
 
 const ID = 'a1b000000000400080000000000000c2';
 
@@ -24,4 +24,11 @@ test('the peek id comes from the p parameter, with or without dashes', () => {
   assert.equal(peekPageId(`?p=${dashedId(ID)}`), ID);
   assert.equal(peekPageId('?v=v1'), undefined);
   assert.equal(peekPageId('?p=not-an-id'), undefined);
+});
+
+test('threadQuery opens a discussion, and the thread of a comment when the comment is known', () => {
+  const discussion = 'd1000000-0000-4000-8000-000000000001';
+  const comment = 'c1000000-0000-4000-8000-000000000001';
+  assert.equal(threadQuery(discussion), '?d=d1000000000040008000000000000001');
+  assert.equal(threadQuery(discussion, comment), '?d=d1000000000040008000000000000001&c=c1000000000040008000000000000001');
 });

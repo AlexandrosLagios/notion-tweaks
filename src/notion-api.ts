@@ -226,13 +226,38 @@ export function seenRecordIdOf(discussionId: string, userId: string) {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
-// A reply goes into a discussion. A new comment starts a discussion on a block, and quotes the selected text, if any.
+// A comment goes into a discussion, and a reply in a thread also names the root comment of the thread. A new comment
+// starts a discussion on a block, and quotes the selected text, if any.
 // The panel shows the text. A comment from a Notion comment box also keeps the rich text, with its mentions, links, and formatting.
 export type RichText = [string, unknown[]?][];
+export type ThreadRef = { discussionId: string; rootCommentId?: string };
 export type Comment = { userId: string; spaceId: string; text: string; richText?: RichText } & (
-  | { discussionId: string }
+  | ThreadRef
   | { blockId: string; quote?: string }
 );
+
+export interface Discussion {
+  type?: string;
+  parent_id?: string;
+  nav_parent_id?: string;
+  property_id?: string;
+  resolved?: boolean;
+  alive?: boolean;
+  comments?: string[];
+}
+
+// Notion threads the comments of a discussion on the page itself: a root comment starts a thread, and a reply points at
+// its root. A discussion on a block, on a property, or of a suggestion has no threads.
+export const isThreaded = (discussion: Discussion) =>
+  discussion.type !== 'suggestion' &&
+  !discussion.property_id &&
+  Boolean(discussion.parent_id) &&
+  discussion.parent_id === discussion.nav_parent_id;
+
+export const rootIdOf = (comment: { id: string; reply_to_id?: string }) => comment.reply_to_id ?? comment.id;
+
+// Notion deletes a comment with alive set to false, or keeps it with a deletion time, so that its replies stay in the thread.
+export const isLiveComment = (comment: { alive?: boolean; deleted_at?: number }) => comment.alive !== false && !comment.deleted_at;
 
 interface Operation {
   pointer: { table: string; id: string; spaceId: string };
@@ -280,6 +305,28 @@ export async function loadRecords(userId: string, spaceId: string, table: string
   );
 }
 
+// A new root comment in a resolved page discussion reopens the discussion, and resolves the threads that are still open,
+// as the Notion web client does. Without the reopen, the comment stays under Resolved.
+async function reopenOperations(userId: string, spaceId: string, discussionId: string): Promise<Operation[]> {
+  const discussion: Discussion | undefined = (await loadRecords(userId, spaceId, 'discussion', [discussionId]))[discussionId];
+  if (!discussion?.resolved || !isThreaded(discussion)) {
+    return [];
+  }
+  const comments = await loadRecords(userId, spaceId, 'comment', discussion.comments ?? []);
+  const resolve = (table: string, id: string, resolved: boolean): Operation => ({
+    pointer: { table, id, spaceId },
+    path: ['resolved'],
+    command: 'set',
+    args: resolved,
+  });
+  return [
+    ...Object.values(comments)
+      .filter((comment) => comment && !comment.reply_to_id && !comment.resolved)
+      .map((comment) => resolve('comment', comment.id, true)),
+    resolve('discussion', discussionId, false),
+  ];
+}
+
 // The same operations as the Notion web client. Notion refuses a reply without the follow update in a thread
 // that the user does not follow, and an unknown account has no seen record id.
 // ponytail: a quoted comment has no highlight in the block text, because Notion writes the highlight as a CRDT operation.
@@ -288,6 +335,7 @@ export async function postComment(target: Comment, ids = newIds()) {
   const { requestId, transactionId, commentId, now } = ids;
   const isReply = 'discussionId' in target;
   const discussionId = isReply ? target.discussionId : ids.discussionId;
+  const rootCommentId = isReply ? target.rootCommentId : undefined;
   const discussion = { table: 'discussion', id: discussionId, spaceId };
   const comment = { table: 'comment', id: commentId, spaceId };
   const createdBy = { created_by_id: userId, created_by_table: 'notion_user' };
@@ -303,6 +351,7 @@ export async function postComment(target: Comment, ids = newIds()) {
         id: commentId,
         parent_id: discussionId,
         parent_table: 'discussion',
+        ...(rootCommentId && { reply_to_id: rootCommentId, reply_to_table: 'comment' }),
         alive: true,
         space_id: spaceId,
         created_time: now,
@@ -321,6 +370,9 @@ export async function postComment(target: Comment, ids = newIds()) {
   ];
   if (isReply) {
     operations.push({ pointer: comment, path: [], command: 'update', args: { ...createdBy, last_edited_time: now } });
+    if (!rootCommentId) {
+      operations.push(...(await reopenOperations(userId, spaceId, discussionId)));
+    }
   } else {
     operations.unshift({
       pointer: discussion,

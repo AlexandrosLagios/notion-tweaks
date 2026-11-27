@@ -1,3 +1,6 @@
+import { isLiveComment, isThreaded, rootIdOf } from './notion-api.ts';
+import { threadQuery } from './page-tools.ts';
+
 // ponytail: Notion records stay untyped; type a record when a change depends on its fields.
 export type RecordMap = Record<string, any>;
 type Decoration = [string, string];
@@ -27,6 +30,7 @@ export interface Row {
   unreadIds: string[];
   path: string;
   discussionId: string | null;
+  rootCommentId?: string;
   title: string;
   verbs: string[];
   actors: string[];
@@ -175,7 +179,7 @@ function previewOf(recordMap: RecordMap, notification: any) {
       timestamp: edit.timestamp,
       comment: record(recordMap, 'comment', edit.comment_id) ?? edit.comment_data,
     }))
-    .filter(({ comment }) => comment?.text && comment.alive !== false)
+    .filter(({ comment }) => comment?.text && isLiveComment(comment))
     .sort((a, b) => b.timestamp - a.timestamp);
   return newest && plainText(recordMap, newest.comment.text);
 }
@@ -190,23 +194,43 @@ function discussionIdOf(recordMap: RecordMap, notification: any): string | undef
     .find(Boolean);
 }
 
-// The newest place that a notification points at: a comment discussion, and the block that holds the comment or the mention.
+const newestCommentEditOf = (activity: any): any =>
+  (activity?.edits ?? [])
+    .filter((edit: any) => edit.comment_id && edit.type !== 'comment-deleted')
+    .sort((a: any, b: any) => b.timestamp - a.timestamp)[0];
+
+// The newest place that a notification points at: a comment discussion with its newest comment, and the block that
+// holds the comment or the mention.
 function targetOf(recordMap: RecordMap, notification: any) {
   return newestEntriesOf(recordMap, notification)
     .map((entry) => {
+      const activity = record(recordMap, 'activity', entry.activity_id);
       const discussionId = discussionOf(recordMap, entry);
-      const blockId: string | undefined =
-        record(recordMap, 'activity', entry.activity_id)?.mentioned_block_id ?? record(recordMap, 'discussion', discussionId)?.parent_id;
-      return discussionId || blockId ? { discussionId, blockId } : undefined;
+      const blockId: string | undefined = activity?.mentioned_block_id ?? record(recordMap, 'discussion', discussionId)?.parent_id;
+      const edit = newestCommentEditOf(activity);
+      const comment = record(recordMap, 'comment', edit?.comment_id) ?? edit?.comment_data;
+      return discussionId || blockId ? { discussionId, blockId, commentId: edit?.comment_id, comment } : undefined;
     })
     .find(Boolean);
 }
 
-function pathOf(pageId: string | undefined, target: ReturnType<typeof targetOf> | null) {
+type Target = ReturnType<typeof targetOf> | null;
+
+// In a page discussion, Reply goes into the thread of the comment: the root that the comment answers, or the comment
+// itself. Without the comment, the thread is unknown.
+function rootCommentIdOf(recordMap: RecordMap, target: Target): string | undefined {
+  const discussion = record(recordMap, 'discussion', target?.discussionId);
+  if (!target?.comment || !discussion || !isThreaded(discussion)) {
+    return undefined;
+  }
+  return rootIdOf({ ...target.comment, id: target.commentId });
+}
+
+function pathOf(pageId: string | undefined, target: Target) {
   if (!pageId) {
     return '/';
   }
-  const query = target?.discussionId ? `?d=${compactId(target.discussionId)}` : '';
+  const query = target?.discussionId ? threadQuery(target.discussionId, target.commentId) : '';
   const hash = target?.blockId && target.blockId !== pageId ? `#${compactId(target.blockId)}` : '';
   return `/p/${compactId(pageId)}${query}${hash}`;
 }
@@ -217,14 +241,17 @@ function toRow(recordMap: RecordMap, notifications: any[], homeGroup: string, da
   const discussionId = newestValue((notification) => discussionIdOf(recordMap, notification));
   const blockId = newest.navigable_block_id;
   const page = record(recordMap, 'block', blockId);
+  const target = newestValue((notification) => targetOf(recordMap, notification));
+  const rootCommentId = rootCommentIdOf(recordMap, target);
   return {
     id: newest.id,
     pageKey: blockId ?? newest.id,
     homeGroup,
     ids: notifications.map((notification) => notification.id),
     unreadIds: notifications.filter((notification) => !notification.read).map((notification) => notification.id),
-    path: pathOf(blockId, newestValue((notification) => targetOf(recordMap, notification))),
+    path: pathOf(blockId, target),
     discussionId,
+    ...(rootCommentId && { rootCommentId }),
     title: plainText(recordMap, page?.properties?.title) || UNTITLED,
     verbs: [...new Set(notifications.map((notification) => TYPE_VERBS[notification.type] ?? notification.type))],
     actors: [...new Set(notifications.flatMap((notification) => actorsOf(recordMap, notification)))],

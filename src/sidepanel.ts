@@ -5,7 +5,7 @@ import * as NotionTweaksSchedule from './schedule.ts';
 import * as NotionTweaksSettings from './settings-view.ts';
 import * as NotionTweaksWaiting from './waiting.ts';
 import * as NotionTweaksEnhancements from './enhancements.ts';
-import type { InboxType, Space } from './notion-api.ts';
+import type { InboxType, Space, ThreadRef } from './notion-api.ts';
 import type { Group, Row, Rule } from './grouping.ts';
 import type { Handlers, View } from './panel.ts';
 import type { ScheduledComment } from './schedule.ts';
@@ -243,11 +243,11 @@ async function changeArchivedState(items: Row[], groupName: string, archive: boo
 }
 
 // A new tab loads its content script after the panel sends the message, so the send repeats until the script answers.
-async function sendFocusReply(tabId: number, discussionId: string) {
+async function sendFocusReply(tabId: number, focusReply: ThreadRef) {
   const deadline = Date.now() + FOCUS_GIVE_UP_MS;
   while (Date.now() < deadline) {
     try {
-      await chrome.tabs.sendMessage(tabId, { focusReply: discussionId });
+      await chrome.tabs.sendMessage(tabId, { focusReply });
       return;
     } catch {
       await new Promise((resolve) => setTimeout(resolve, FOCUS_RETRY_MS));
@@ -342,7 +342,7 @@ const handlers: Handlers = {
     try {
       const tabId = await openRow(item, groupName);
       if (tabId !== undefined && item.discussionId) {
-        await sendFocusReply(tabId, item.discussionId);
+        await sendFocusReply(tabId, { discussionId: item.discussionId, rootCommentId: item.rootCommentId });
       }
     } catch (error) {
       console.error(error);

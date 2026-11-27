@@ -2,7 +2,7 @@ import * as NotionTweaksApi from './notion-api.ts';
 import * as NotionTweaksEnhancements from './enhancements.ts';
 import * as NotionTweaksSchedule from './schedule.ts';
 import * as NotionTweaksWaiting from './waiting.ts';
-import type { Comment } from './notion-api.ts';
+import type { Comment, Discussion } from './notion-api.ts';
 import type { EnhancementId } from './enhancements.ts';
 import type { ScheduledComment } from './schedule.ts';
 import type { WaitingEntry } from './waiting.ts';
@@ -65,25 +65,23 @@ const stopWaiting = (id: string) =>
 
 async function checkEntry(entry: WaitingEntry): Promise<WaitingEntry | undefined> {
   const { userId, spaceId } = entry;
-  let { discussionId, path } = entry;
-  let thread: NotionTweaksWaiting.Thread | undefined;
+  let { discussionId } = entry;
+  let discussion: Discussion | undefined;
   if (!discussionId) {
     const blocks = await NotionTweaksApi.loadRecords(userId, spaceId, 'block', [entry.blockId!]);
-    const threads = await NotionTweaksApi.loadRecords(userId, spaceId, 'discussion', blocks[entry.blockId!]?.discussions ?? []);
-    const firstIds = Object.values(threads).flatMap((thread) => thread?.comments?.slice(0, 1) ?? []);
+    const discussions = await NotionTweaksApi.loadRecords(userId, spaceId, 'discussion', blocks[entry.blockId!]?.discussions ?? []);
+    const firstIds = Object.values(discussions).flatMap((candidate) => candidate?.comments?.slice(0, 1) ?? []);
     const firstComments = await NotionTweaksApi.loadRecords(userId, spaceId, 'comment', firstIds);
-    discussionId = NotionTweaksWaiting.newThreadOf(entry, threads, firstComments);
+    discussionId = NotionTweaksWaiting.newThreadOf(entry, discussions, firstComments);
     if (!discussionId) {
       return undefined;
     }
-    path = NotionTweaksWaiting.pathWithThread(path, discussionId);
-    thread = threads[discussionId];
+    discussion = discussions[discussionId];
   } else {
-    thread = (await NotionTweaksApi.loadRecords(userId, spaceId, 'discussion', [discussionId]))[discussionId];
+    discussion = (await NotionTweaksApi.loadRecords(userId, spaceId, 'discussion', [discussionId]))[discussionId];
   }
-  const comments = Object.values(await NotionTweaksApi.loadRecords(userId, spaceId, 'comment', thread?.comments ?? []));
-  const state = NotionTweaksWaiting.threadState(entry, thread, comments);
-  return state === NotionTweaksWaiting.STATE.WAITING ? { ...entry, discussionId, path } : undefined;
+  const comments = Object.values(await NotionTweaksApi.loadRecords(userId, spaceId, 'comment', discussion?.comments ?? []));
+  return NotionTweaksWaiting.checkedEntry(entry, discussionId, discussion, comments);
 }
 
 // The requests run outside the write queue, so a scheduled comment does not wait for the check. The save applies the
@@ -117,7 +115,12 @@ async function checkWaiting() {
 
 const enqueueSend = (id: string, onlyIfOnTime: boolean) => serialize(() => send(id, onlyIfOnTime)).catch(console.error);
 
-async function schedule(entry: ScheduledComment) {
+// The comment box sends the page path, and the worker adds the discussion and the thread of a reply.
+async function schedule(comment: ScheduledComment) {
+  const entry =
+    'discussionId' in comment
+      ? { ...comment, path: NotionTweaksWaiting.pathWithThread(comment.path, comment.discussionId, comment.rootCommentId) }
+      : comment;
   const error = NotionTweaksSchedule.sendAtError(entry.sendAt, Date.now());
   if (!error) {
     await saveSchedule(NotionTweaksSchedule.addEntry(await readSchedule(), entry));
