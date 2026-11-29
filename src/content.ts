@@ -346,10 +346,6 @@ function markPageWidth() {
   }
 }
 
-// The panel opens a page comment with d= in the URL, so the page comment bar stays visible for that comment.
-const markDiscussionLink = () =>
-  document.documentElement.toggleAttribute('data-enhanced-notion-discussion-link', new URLSearchParams(location.search).has('d'));
-
 const compactId = (id: string) => id.replaceAll('-', '');
 
 const sameId = (a: string | undefined, b: string | undefined) => Boolean(a && b) && compactId(a!) === compactId(b!);
@@ -423,7 +419,6 @@ document.addEventListener(
 function scanPage() {
   addClockButtons();
   markPageWidth();
-  markDiscussionLink();
   addCopyButton();
   if (isSwitchOn('open-full-page')) {
     openPeekAsFullPage().catch(console.error);

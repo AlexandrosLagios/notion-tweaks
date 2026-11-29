@@ -7,7 +7,8 @@ const STYLE = `
   html:not([data-enhanced-notion-on~="send-later"]) .enhanced-notion-send-later { display: none !important; }
   html[data-enhanced-notion-on~="small-text"] .notion-page-content { font-size: 14px !important; }
   html[data-enhanced-notion-on~="full-width"] [data-enhanced-notion="page-width"] { width: 100% !important; max-width: none !important; }
-  html[data-enhanced-notion-on~="hide-page-comments"]:not([data-enhanced-notion-discussion-link]) .notion-page-view-discussion { display: none !important; }
+  /* The comment section of a page holds its title and the comment list. Until the page has a comment, the list holds only the comment box. */
+  html[data-enhanced-notion-on~="hide-page-comments"] :has(> .notion-page-view-discussion > :only-child) { display: none !important; }
   html[data-enhanced-notion-on~="list-guides"] :is(.notion-bulleted_list-block, .notion-numbered_list-block, .notion-to_do-block) > div > div > div > div:last-child:has(> .notion-selectable) {
     position: relative;
     &::before {

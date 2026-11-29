@@ -106,7 +106,7 @@ Point to a row with a comment, and select "Reply". The Notion tab opens the thre
 
 ## Page tweaks
 
-The switches of the "Page tweaks" family change how each Notion page looks. "Full width" and "Small text" apply to every page. "Guide lines for list indents" draws a line beside the nested items of a bulleted list, a numbered list, and a to-do list. "Hide the page comment bar" hides the comment bar at the top of a page. The bar stays visible for a comment that the panel opens, so "Reply" and a click on a row still show the thread. "Full table cell text on hover" shows the whole text of a cut table cell in a tooltip when you point to the cell. A tweak relies on a Notion element, so a Notion release can stop the tweak.
+The switches of the "Page tweaks" family change how each Notion page looks. "Full width" and "Small text" apply to every page. "Guide lines for list indents" draws a line beside the nested items of a bulleted list, a numbered list, and a to-do list. "Hide the page comment bar" hides the comment section at the top of a page while the page has no comment. A page with a comment shows its comments and the comment bar. "Full table cell text on hover" shows the whole text of a cut table cell in a tooltip when you point to the cell. A tweak relies on a Notion element, so a Notion release can stop the tweak.
 
 ## Copy and open
 
