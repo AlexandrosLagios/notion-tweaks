@@ -45,7 +45,8 @@ export function createPicker(choose: (sendAt: number) => void) {
   const time = el('input', { type: 'time', required: true, ariaLabel: 'Time' });
   return {
     element: el('div', {}, presets, el('div', { className: 'custom' }, el('span', { textContent: 'Pick date and time' }), date, time)),
-    reset(now: number) {
+    // The fields start at the chosen time when it is still ahead, and else at the default time.
+    reset(now: number, chosenAt?: number) {
       presets.replaceChildren(
         ...NotionTweaksSchedule.presets(now).map(({ label, sendAt }) => {
           const button = el('button', { type: 'button', className: 'preset' }, label, el('span', { textContent: timeFormat.format(sendAt) }));
@@ -53,7 +54,7 @@ export function createPicker(choose: (sendAt: number) => void) {
           return button;
         }),
       );
-      const fallback = localInputValue(NotionTweaksSchedule.defaultSendAt(now));
+      const fallback = localInputValue(chosenAt && chosenAt > now ? chosenAt : NotionTweaksSchedule.defaultSendAt(now));
       date.min = localInputValue(now).slice(0, 10);
       date.value = fallback.slice(0, 10);
       time.value = fallback.slice(11);

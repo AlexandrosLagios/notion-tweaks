@@ -25,7 +25,7 @@ The panel needs no setup. A notification goes to a group with the name of its da
 
 The row moves to the new group at once. A move applies to the whole page, and a new comment on the page joins the moved row.
 
-To add another row, point to the row, select "Move", and select the group. To return a row, select "Move", and select the group that the row came from. A custom group disappears when the last row leaves the group.
+To add another row, point to the row, select "Move", and select the group. To return a row, select "Move", and select the group with "(usual group)". The menu shows the current group with a check. A custom group disappears when the last row leaves the group. The dialog refuses a name that the menu already offers, and "Action needed", which the flag button sets.
 
 A custom group works like the "Action needed" section. The group shows under both filters, and also when the row is older than the loaded list. "Archive" removes the row from the group, and "Undo" returns the row. A custom group exists only in this Chrome profile. The custom groups show after "Action needed" and before the other groups, in name order.
 
@@ -36,33 +36,56 @@ A database rule sends all the notifications of a database to a group. A rule can
 1. Point to a row of the database, and select "Move".
 2. Under "All of <database>", select a group, or select "New group…".
 
-All the rows of the database move at once. To remove the rule, select "Move", and select the database name under "All of <database>". Several databases can share one group. The rule groups show in the order that you create the rules. The rules are in `chrome.storage.sync`, so Chrome sync copies the rules to your other Chrome browsers. A row outside a database has no "All of" section.
+All the rows of the database move at once. To remove the rule, select "Move", and select the database name with "(usual group)" under "All of <database>". Several databases can share one group. The rule groups show in the order that you create the rules. The rules are in `chrome.storage.sync`, so Chrome sync copies the rules to your other Chrome browsers. A row outside a database has no "All of" section.
 
 ## Use the panel
 
-1. Select the extension icon in the Chrome toolbar. The side panel opens, and Chrome makes room for the panel.
+1. Select the extension icon in the Chrome toolbar, or press Alt+Shift+N. The side panel opens, and Chrome makes room for the panel.
 2. To open a notification, select the row. The Notion tab opens the page without a reload and goes to the comment. After an update of the extension, a tab that was already open reloads once. The extension marks the row as read.
 3. To open a notification in a new tab, hold Cmd and select the row.
 4. To archive one row, point to the row, and select "Archive".
 5. To archive a group, select "Archive" in the group header, and then select "Archive <count>?" within 3 seconds.
 6. To show only the unread notifications, select "Unread" in the header. The panel keeps the selection.
-7. To show another workspace, select the workspace in the header. The menu shows only when your account has two or more workspaces. The panel keeps the selection for each Notion account. After you join a workspace, select "Reload" to show the workspace in the menu.
+7. To close a group or a section, select its name. The panel keeps the groups and the sections that you close.
+8. To show another workspace, select the workspace in the header. The menu shows only when your account has two or more workspaces. The panel keeps the selection for each Notion account. After you join a workspace, select "Reload" to show the workspace in the menu.
+9. To change the order of the rows, open Settings, and select an order under "Sort rows": newest first, oldest first, unread first, or by person from A to Z. The database groups follow the same order by their first row, except by person, where they stay newest first. With unread first, a row that you open turns read and stays in its place until the list loads again, so the list does not change while you work down it.
 
-To collect the notifications that need your action, point to a row, and select "Action". The row moves to the "Action needed" section at the top. A new comment on that page joins the row. To take the row out of the section, select "No action", or archive the row.
+To collect the notifications that need your action, point to a row, and select the flag ("Action needed"). The row moves to the "Action needed" section at the top. A new comment on that page joins the row. To take the row out of the section, select the flag again ("No action needed"), or archive the row.
 
-The section shows under both filters, and also when the row is older than the loaded list, because the extension saves a copy of each row in the section in `chrome.storage.local`. The section exists only in this Chrome profile. A notification that you archive in the native Notion inbox stays in the section until you select "No action".
+The section shows under both filters, and also when the row is older than the loaded list, because the extension saves a copy of each row in the section in `chrome.storage.local`. The section exists only in this Chrome profile. A notification that you archive in the native Notion inbox stays in the section until you select "No action needed".
 
-A row holds all the notifications of one page. The row shows who acted and the text of the newest comment. "Archive" applies to all the notifications of the row.
+To see every row in one list, in the order of Sort rows, choose One list, no groups in Settings, under Layout. Action needed stays on top as its own group, the other rows follow under "Inbox", and each of them names its group after who acted. Choose Groups to bring the groups back. Under Rows, "Comment first" puts the comment and who wrote it on top, and the page title below. A mention of you stands out in the comment.
 
-An archived row dims at once and stays in place, so the other rows do not move under the pointer. "Undo" restores the row and its read state. "Reload" removes the archived rows. When Notion rejects a request, the row returns to the earlier state and an error line shows below the group header.
+To come back to a notification later, point to its row, and select the ring at the start of the row, or press "u". The newest notification of the row turns unread in Notion too, and the unread count goes up by one. On an unread row, the dot or "u" marks the row read.
+
+On the first visit, a tip above the groups names the row actions. Select the close button to hide the tip for good.
+
+With the keyboard, Tab goes to the actions of a row, and the left and right arrows move between them. Press "?", or open Settings and select "Keyboard shortcuts", for the other keyboard shortcuts. Point to a row action to see what it does and its key. A shortcut acts on the row under the pointer, or else on the row that "j" and "k" selected. "n" and "p" also open the next or the previous row, as in Superhuman.
+
+A row holds all the notifications of one page. The row shows who acted and the text of the newest comment. When the row holds two or more unread comments and updates, their number shows next to the age. The number next to the title counts notifications, and one notification can hold several comments, so it can be lower. "Archive" applies to all the notifications of the row.
+
+An archived row dims at once and shows "Undo". After 2 seconds the row folds away, but not while the pointer is on "Undo", so "Undo" stays in reach. An archive selects the next row, or after the last row, the row before, and opens it with Open the next row in Settings. The last archived row also shows "Archived" and "Undo" at the bottom of the panel for 10 seconds, longer while the pointer is on its Undo. The rest of the bar lets the pointer through to the row below. "z" restores the last archived row even after it folds. "Undo" restores the row and its read state. To keep the archived rows in the list, dimmed and with "Undo", choose On Reload in Settings, under Hide archived rows. When Notion rejects a request, the row returns to the earlier state and an error line shows below the group header.
 
 The toolbar icon and the badge next to the title show the number of unread notifications. The extension checks the count every minute, also when the panel is closed. The count is for the workspace that the panel showed last.
 
-The panel shows the last list at once when it opens, with "Updating…" in the header, and then loads the current list. When the unread count goes up, the panel loads the list again. The panel waits until the pointer leaves the panel, so the list does not change under the pointer. Like "Reload", this load removes the archived rows.
+The panel shows the last list at once when it opens, with "Updating…" in the header, and then loads the current list. When the unread count goes up, the panel loads the list again. The panel waits until the pointer leaves the panel, so the list does not change under the pointer. This load and "Load more" keep the archived rows, so "Undo" stays. Only "Reload" removes the archived rows.
 
 ## Settings
 
-To open the settings, select the gear button ("Settings") in the panel header. The dialog shows one switch for each feature, in three families. A change applies at once in the panel and in each open Notion tab.
+To open the settings, select the gear button ("Settings") in the panel header. A change applies at once in the panel and in each open Notion tab.
+
+The choices at the top set how the panel looks and works. The extension saves them in `chrome.storage.local`, so they stay in this Chrome profile.
+
+| Choice | Options, the default first |
+| --- | --- |
+| Theme | Same as the system, Light, Dark |
+| Layout | Groups, One list without groups |
+| Rows | Page title first, Comment first |
+| After an archive | Stay in the list, Open the next row |
+| Hide archived rows | After 2 seconds, On Reload |
+| Sort rows | Newest first, Oldest first, Unread first, By person |
+
+Below them, the dialog shows one switch for each feature, in three families.
 
 | Family | Switch | Default |
 | --- | --- | --- |
@@ -126,7 +149,7 @@ To insert a snippet, select the snippet button ("Insert a snippet") next to the 
 
 With "Waiting for a reply" on, the extension tracks each comment that mentions another person or a group. The extension tracks the comments that you send with the send arrow of Notion and with the clock button. The extension asks Notion every hour whether someone else replied in the thread.
 
-The "Waiting for a reply" section shows after "Scheduled". A thread shows in the section after 3 days without a reply. The row shows the page title, the age of your comment, and the comment text. To open the thread, select the row. To stop tracking a thread, select "Stop".
+The "Waiting for a reply" section shows after "Scheduled". A thread shows in the section after 3 days without a reply. The row shows the page title, the age of your comment, and the comment text. To open the thread, select the row. To stop tracking a thread, select "Stop waiting".
 
 A thread leaves the list when someone else replies, when the thread is resolved, when Notion has no record of the thread, and 30 days after your comment. The wait of 3 days has no setting. With the switch off, the extension tracks no new comment, and the panel hides the section. The stored entries stay.
 

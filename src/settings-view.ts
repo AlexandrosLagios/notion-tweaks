@@ -38,6 +38,46 @@ function snippetField(text: string) {
   return field;
 }
 
+// The choices of the dialog, with the name of each in chrome.storage.local and its default. Each has a select in the
+// dialog, and the panel listens to the stored value.
+export const CHOICES = {
+  theme: 'system',
+  layout: 'groups',
+  rowStyle: 'title',
+  afterArchive: 'stay',
+  archivedRows: 'fold',
+  sort: 'newest',
+};
+export type Choices = typeof CHOICES;
+
+export const readChoices = () => chrome.storage.local.get<Choices>(CHOICES);
+
+// An empty color scheme falls back to the stylesheet, which follows the system.
+const applyTheme = (theme: string) => {
+  document.documentElement.style.colorScheme = theme === 'system' ? '' : theme;
+};
+
+const choiceSelects = [...dialog.querySelectorAll<HTMLSelectElement>('select[data-choice]')];
+choiceSelects.forEach((select) => {
+  const name = select.dataset.choice as keyof Choices;
+  select.addEventListener('change', () => {
+    if (name === 'theme') {
+      applyTheme(select.value);
+    }
+    chrome.storage.local.set({ [name]: select.value }).catch(console.error);
+  });
+});
+
+readChoices().then((choices) => {
+  applyTheme(choices.theme);
+  choiceSelects.forEach((select) => (select.value = choices[select.dataset.choice as keyof Choices]));
+});
+
+dialog.querySelector('.show-keys')!.addEventListener('click', () => {
+  dialog.close();
+  (document.getElementById('keys') as HTMLDialogElement).showModal();
+});
+
 dialog.addEventListener('close', saveSnippets);
 
 dialog.querySelector('.add-snippet')!.addEventListener('click', () => {

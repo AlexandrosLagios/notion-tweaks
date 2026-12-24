@@ -24,13 +24,13 @@ export const pageUrl = (path: string) => `${NOTION_ORIGIN}${path}`;
 
 class NotionApiError extends Error {
   constructor(endpoint: string, detail: string) {
-    super(`Notion changed ${endpoint} (${detail}). Use the Notion inbox for now.`);
+    super(`The extension does not understand the answer from Notion (${detail}). Use the Notion inbox for now.`, { cause: endpoint });
   }
 }
 
 class NotionDownError extends Error {
   constructor(endpoint: string, status: number) {
-    super(`Notion did not answer ${endpoint} (HTTP ${status}). Try again in a minute.`);
+    super(`Notion did not answer (HTTP ${status}). Try again in a minute.`, { cause: endpoint });
   }
 }
 
@@ -181,6 +181,11 @@ export function restoreNotifications(spaceId: string, notificationIds: string[],
 
 export function markNotificationsRead(spaceId: string, notificationIds: string[]) {
   return updateNotifications(spaceId, notificationIds.map((id) => ({ id, args: { read: true } })));
+}
+
+// The same fields as an undo of an archive, which Notion shows as unread again.
+export function markNotificationsUnread(spaceId: string, notificationIds: string[]) {
+  return updateNotifications(spaceId, notificationIds.map((id) => ({ id, args: { read: false, visited: false } })));
 }
 
 const MD5_SHIFTS = [
