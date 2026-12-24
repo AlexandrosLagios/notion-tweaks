@@ -1,4 +1,4 @@
-import type { Comment, ThreadRef } from './notion-api.ts';
+import type { Comment, CommentRef, ThreadRef } from './notion-api.ts';
 import type { ScheduledComment } from './schedule.ts';
 
 // A content script cannot import a module statically, so the script loads the picker module at its first use.
@@ -26,6 +26,8 @@ const DIALOG_STYLE = `
 
 const FOCUS_TIMEOUT_MS = 5000;
 const FOCUS_POLL_MS = 200;
+const COMMENT_SHOWN_TIMEOUT_MS = 2000;
+const TAKEOVER_EVENTS = ['wheel', 'pointerdown', 'keydown'];
 const COPY_CLASS = 'enhanced-notion-copy';
 const COPY_LABEL = 'Copy';
 const COPY_LABEL_MS = 2000;
@@ -353,9 +355,12 @@ const sameId = (a: string | undefined, b: string | undefined) => Boolean(a && b)
 // The panel opens the thread first, so the script waits for the reply box of the thread to render. A thread of a page
 // discussion has its own box. When that box does not render in time, the box of the discussion takes the reply: the box
 // without a thread first, so the reply does not land in another thread.
-function focusReply({ discussionId, rootCommentId }: ThreadRef) {
+function focusReply({ discussionId, rootCommentId }: ThreadRef, signal: AbortSignal) {
   const deadline = Date.now() + FOCUS_TIMEOUT_MS;
   const tryFocus = () => {
+    if (signal.aborted) {
+      return;
+    }
     const timedOut = Date.now() >= deadline;
     const replies = [...document.querySelectorAll<HTMLElement>('.notion-discussion-input')].flatMap((box) => {
       const target = readTarget(box);
@@ -373,12 +378,47 @@ function focusReply({ discussionId, rootCommentId }: ThreadRef) {
   tryFocus();
 }
 
-chrome.runtime.onMessage.addListener((message: { focusReply?: ThreadRef }, _sender, sendResponse) => {
-  if (message.focusReply) {
-    focusReply(message.focusReply);
-    sendResponse(true);
+// The main world finds the comment, because only there can a script read which comment an element shows. The caret goes
+// in the reply box after that, since opening a thread moves the focus.
+function showComment({ commentId, discussionId }: CommentRef, signal: AbortSignal, reply?: ThreadRef) {
+  if (reply) {
+    // When the main world does not find the comment, the caret still goes in the reply box.
+    const giveUp = setTimeout(() => focusReply(reply, signal), COMMENT_SHOWN_TIMEOUT_MS);
+    document.addEventListener(
+      'enhanced-notion:comment-shown',
+      (event) => {
+        if ((event as CustomEvent<string>).detail === commentId) {
+          clearTimeout(giveUp);
+          focusReply(reply, signal);
+        }
+      },
+      { signal },
+    );
   }
-});
+  document.dispatchEvent(
+    new CustomEvent('enhanced-notion:reveal-comment', { detail: JSON.stringify({ commentId, discussionId, isReply: Boolean(reply) }) }),
+  );
+}
+
+let waitingReply = new AbortController();
+TAKEOVER_EVENTS.forEach((type) => addEventListener(type, () => waitingReply.abort(), true));
+
+chrome.runtime.onMessage.addListener(
+  (message: { showComment?: CommentRef; focusReply?: ThreadRef }, _sender, sendResponse) => {
+    if (message.showComment || message.focusReply) {
+      waitingReply.abort();
+      waitingReply = new AbortController();
+    }
+    if (message.showComment) {
+      showComment(message.showComment, waitingReply.signal, message.focusReply);
+    } else if (message.focusReply) {
+      focusReply(message.focusReply, waitingReply.signal);
+    } else {
+      return;
+    }
+    sendResponse(true);
+  },
+);
 
 // Notion clears the draft after a send, so the script reads the draft in the capture phase, before Notion handles the event.
 function trackSend(box: HTMLElement) {
