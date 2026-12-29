@@ -37,7 +37,7 @@ Sort your Notion inbox into groups, mark what needs your action, clear the rest,
 - Snippets: save text that you reuse, and insert it in a comment box with one click.
 - Waiting for a reply: see the comments with a mention that nobody answered after 3 days.
 - Copy buttons: copy the page as a Markdown link, or copy the page ID, from the page header.
-- Page tweaks: full width, small text, guide lines for list indents, full text of a table cell on hover, and a hidden page comment bar.
+- Page tweaks: full width, small text, guide lines for list indents, and full text of a table cell on hover.
 - Open database pages as a full page, instead of a peek.
 - Settings: one switch for each feature. The switches that override a Notion choice start off.
 
@@ -63,10 +63,10 @@ Improve the Notion web app for the user: an inbox side panel with groups, schedu
 | Permission | Justification |
 | --- | --- |
 | `sidePanel` | The inbox is shown in the Chrome side panel, which stays open while the user reads a page. |
-| `storage` | Saves the group rules, the settings, and the snippets of the user, in the browser. Saves the All or Unread selection, the chosen workspace, a copy of each row in Action needed or moved to a group, each scheduled comment until it is sent, and each comment that waits for a reply (for at most 30 days). Keeps the last list and the unread count in memory until Chrome closes, so the panel opens at once. |
+| `storage` | Saves the group rules, the settings, and the snippets of the user, in the browser. Saves the All or Unread selection, the chosen workspace, a copy of each row in Action needed or moved to a group, how the panel looks and works, each scheduled comment until it is sent, and each comment that waits for a reply (for at most 30 days). Keeps the last list and the unread count in memory until Chrome closes, so the panel opens at once. |
 | `alarms` | Checks the unread count every minute, to show the count on the toolbar icon while the panel is closed. Sends each scheduled comment at the time that the user chose. Checks the threads that wait for a reply once an hour. |
 | `scripting` | Opens a selected page in the existing Notion tab without a reload, and reads which Notion account is active in that tab. |
-| Host permission `https://app.notion.com/*` | Loads the inbox from Notion, sends the archive and read updates that the user asks for, posts the comments that the user schedules, and checks the threads that wait for a reply once an hour. A content script adds buttons and page tweaks to Notion pages, and reads a comment box when the user selects the clock or snippet button, or sends a comment. The extension accesses no other site. |
+| Host permission `https://app.notion.com/*` | Loads the inbox from Notion, sends the archive and read updates that the user asks for, posts the comments that the user schedules, and checks the threads that wait for a reply once an hour. A content script adds buttons and page tweaks to Notion pages, and reads a comment box when the user selects the clock or snippet button, or sends a comment. When the user opens a row of the inbox, the script finds the comment on the page and scrolls to it. The extension accesses no other site. |
 
 **Remote code:** No, I am not using remote code.
 
