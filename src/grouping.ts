@@ -28,9 +28,15 @@ export interface Row {
   homeGroup: string;
   ids: string[];
   unreadIds: string[];
+  // How many new comments each unread notification holds. Notion can put several in one notification.
+  unreadComments?: Record<string, number>;
   path: string;
   discussionId: string | null;
   rootCommentId?: string;
+  // "@Name" of the reader, when the preview mentions the reader.
+  mention?: string;
+  // The place of the row among all the rows, in the order of Sort rows, set when the list is grouped.
+  place?: number;
   title: string;
   verbs: string[];
   actors: string[];
@@ -82,7 +88,27 @@ const TYPE_VERBS: Record<string, string> = {
   'block-property-edited': 'updated',
   'grouped-block-property-updated': 'updated',
   reacted: 'reacted',
+  'access-requested': 'asked to connect',
+  'user-invited': 'invited you',
+  'meeting-note-filing-destination-changed': 'changed where meeting notes go',
+  'model-migration-notification': 'model retired',
 };
+
+// "google_drive" shows as "Google Drive".
+const words = (name: string) => name.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+// Some notifications have no page with a title: a connector request, and a retired agent model, point at the
+// workspace, and a database page keeps its title on the database.
+function titleOf(recordMap: RecordMap, notification: any, page: any) {
+  const edit = editsOf(recordMap, notification)[0];
+  if (edit?.connector_type) {
+    return `${words(edit.connector_type)} connector`;
+  }
+  if (edit?.subject?.workflow_name) {
+    return edit.subject.workflow_name;
+  }
+  return plainText(recordMap, page?.properties?.title) || plainText(recordMap, record(recordMap, 'collection', page?.collection_id)?.name);
+}
 
 const compactId = (id: string) => id.replaceAll('-', '').toLowerCase();
 
@@ -92,6 +118,34 @@ const record = (recordMap: RecordMap, table: string, id: string | undefined) =>
 const byNewest = (a: any, b: any) => Number(b.end_time) - Number(a.end_time);
 
 const byNewestRow = (a: Row, b: Row) => b.endTime - a.endTime;
+
+const firstActor = (row: Row) => row.actors[0] ?? '';
+
+// The orders that Settings offers for the rows of a group, and for the database groups by their first row.
+const SORTS = {
+  newest: byNewestRow,
+  oldest: (a: Row, b: Row) => a.endTime - b.endTime,
+  unread: (a: Row, b: Row) => Number(b.unreadIds.length > 0) - Number(a.unreadIds.length > 0) || byNewestRow(a, b),
+  person: (a: Row, b: Row) => firstActor(a).localeCompare(firstActor(b)) || byNewestRow(a, b),
+};
+export type Sort = keyof typeof SORTS;
+
+// One order for the whole panel, kept here so every grouping function uses it without a new parameter.
+let rowOrder = SORTS.newest;
+// A row keeps its place until the list is grouped again. Under "Unread first", a row that opens turns read, and it
+// would else jump below the unread rows while the user works down the list.
+const byPlace = (a: Row, b: Row) => (a.place ?? 0) - (b.place ?? 0);
+
+// The rows of every group in one list, in the chosen order, each with the group that it belongs to.
+export const allRows = (groups: Group[]) =>
+  groups.flatMap((group) => group.items.map((item) => ({ item, groupName: group.name }))).sort((a, b) => byPlace(a.item, b.item));
+
+// By person orders the rows only: the groups by person would change places with each new notification.
+const groupOrder = () => (rowOrder === SORTS.person ? byNewestRow : rowOrder);
+
+export const setSort = (sort: Sort | undefined) => {
+  rowOrder = SORTS[sort ?? 'newest'] ?? SORTS.newest;
+};
 
 const isCustomGroup = ({ name, items }: Group) => name !== ACTION_NEEDED_GROUP && items.every((row) => row.movedTo);
 
@@ -161,10 +215,40 @@ export function resolveDatabaseId(recordMap: RecordMap, notification: any): Data
 const childrenOf = (recordMap: RecordMap, notification: any): any[] =>
   (notification.child_notification_ids ?? []).map((id: string) => record(recordMap, 'notification', id)).filter(Boolean);
 
+const ownEditsOf = (recordMap: RecordMap, entry: any): any[] => record(recordMap, 'activity', entry.activity_id)?.edits ?? [];
+
 const editsOf = (recordMap: RecordMap, notification: any): any[] =>
-  [notification, ...childrenOf(recordMap, notification)].flatMap(
-    (entry) => record(recordMap, 'activity', entry.activity_id)?.edits ?? [],
-  );
+  [notification, ...childrenOf(recordMap, notification)].flatMap((entry) => ownEditsOf(recordMap, entry));
+
+// A custom emoji keeps a link in its icon, which the row cannot show as text.
+const isEmoji = (icon: unknown) => typeof icon === 'string' && !icon.includes('/');
+
+// A reaction names its emoji: "reacted 👀".
+function verbOf(recordMap: RecordMap, notification: any) {
+  const verb = TYPE_VERBS[notification.type] ?? notification.type;
+  const icons = editsOf(recordMap, notification)
+    .map((edit) => record(recordMap, 'reaction', edit.reaction_id)?.icon)
+    .filter(isEmoji);
+  return icons.length ? `${verb} ${[...new Set(icons)].join(' ')}` : verb;
+}
+
+// Notion groups the comments of a thread in one notification, with a child for each one that keeps its own read state.
+// A notification without comments, such as a mention, counts as one message.
+function unreadCommentsOf(recordMap: RecordMap, notification: any) {
+  const unreadChildren = childrenOf(recordMap, notification).filter((child) => !child.read);
+  return (unreadChildren.length ? unreadChildren : [notification])
+    .map((entry) => {
+      const comments = ownEditsOf(recordMap, entry).filter(
+        (edit) => edit.type === 'comment-created' && isLiveComment(record(recordMap, 'comment', edit.comment_id) ?? edit.comment_data ?? {}),
+      );
+      return Math.max(1, comments.length);
+    })
+    .reduce((sum, count) => sum + count, 0);
+}
+
+// A notification that the user marked unread again has no stored count, and counts as one.
+export const unreadMessages = ({ unreadIds, unreadComments }: Row) =>
+  unreadIds.reduce((sum, id) => sum + (unreadComments?.[id] ?? 1), 0);
 
 function actorsOf(recordMap: RecordMap, notification: any): string[] {
   return editsOf(recordMap, notification)
@@ -237,25 +321,33 @@ function pathOf(pageId: string | undefined, target: Target) {
 
 function toRow(recordMap: RecordMap, notifications: any[], homeGroup: string, database: Database | null): Row {
   const [newest] = notifications;
+  const unread = notifications.filter((notification) => !notification.read);
   const newestValue = <T>(read: (notification: any) => T) => notifications.map(read).find(Boolean) ?? null;
   const discussionId = newestValue((notification) => discussionIdOf(recordMap, notification));
   const blockId = newest.navigable_block_id;
   const page = record(recordMap, 'block', blockId);
-  const target = newestValue((notification) => targetOf(recordMap, notification));
+  // A reaction points at the discussion without a comment, so the newest place with a comment comes first.
+  const targets = notifications.map((notification) => targetOf(recordMap, notification));
+  const target = targets.find((place) => place?.commentId) ?? targets.find(Boolean) ?? null;
   const rootCommentId = rootCommentIdOf(recordMap, target);
+  const preview = newestValue((notification) => previewOf(recordMap, notification));
+  const readerName = record(recordMap, 'notion_user', newest.user_id)?.name;
+  const mention = readerName && `@${readerName}`;
   return {
     id: newest.id,
     pageKey: blockId ?? newest.id,
     homeGroup,
     ids: notifications.map((notification) => notification.id),
-    unreadIds: notifications.filter((notification) => !notification.read).map((notification) => notification.id),
+    unreadIds: unread.map((notification) => notification.id),
+    unreadComments: Object.fromEntries(unread.map((notification) => [notification.id, unreadCommentsOf(recordMap, notification)])),
     path: pathOf(blockId, target),
     discussionId,
     ...(rootCommentId && { rootCommentId }),
-    title: plainText(recordMap, page?.properties?.title) || UNTITLED,
-    verbs: [...new Set(notifications.map((notification) => TYPE_VERBS[notification.type] ?? notification.type))],
+    title: titleOf(recordMap, newest, page) || UNTITLED,
+    verbs: [...new Set(notifications.map((notification) => verbOf(recordMap, notification)))],
     actors: [...new Set(notifications.flatMap((notification) => actorsOf(recordMap, notification)))],
-    preview: newestValue((notification) => previewOf(recordMap, notification)),
+    preview,
+    ...(mention && preview?.includes(mention) && { mention }),
     endTime: Number(newest.end_time),
     database,
   };
@@ -316,7 +408,7 @@ function sortGroups(groups: Group[], rules: Rule[]) {
     (a, b) =>
       tierOf(a) - tierOf(b) ||
       ruleGroups.indexOf(a.name) - ruleGroups.indexOf(b.name) ||
-      (tierOf(a) === TIER.CUSTOM ? a.name.localeCompare(b.name) : byNewestRow(a.items[0], b.items[0])),
+      (tierOf(a) === TIER.CUSTOM ? a.name.localeCompare(b.name) : groupOrder()(a.items[0], b.items[0])),
   );
 }
 
@@ -327,7 +419,37 @@ function mergeSavedRow(saved: Row, fresh: Row): Row {
     movedTo: savedGroupOf(saved),
     ids: [...fresh.ids, ...olderIds],
     unreadIds: [...fresh.unreadIds, ...saved.unreadIds.filter((id) => olderIds.includes(id))],
+    unreadComments: { ...saved.unreadComments, ...fresh.unreadComments },
   };
+}
+
+// The rows to save as flagged or moved. A saved row that this panel does not show stays: another workspace's row, or a
+// row that the panel of another window flagged since this panel loaded. A shown row is saved as the panel shows it, so
+// an unflag or an archive here removes it.
+export function rowsToSave(saved: Record<string, Row>, shown: Row[], spaceId: string | undefined) {
+  const shownPages = new Set(shown.map((row) => row.pageKey));
+  const kept = Object.values(saved).filter((row) => !shownPages.has(row.pageKey));
+  const moved = shown.filter((row) => row.movedTo && !row.archived).map((row) => ({ ...row, spaceId }));
+  return Object.fromEntries([...kept, ...moved].map((row) => [row.pageKey, row]));
+}
+
+// Another window changes only which rows are flagged or moved, and where to. The rest of a saved row, such as its place,
+// differs between two windows that show different lists.
+export function samePlacement(a: Record<string, Row>, b: Record<string, Row>) {
+  const pages = Object.keys(a);
+  return pages.length === Object.keys(b).length && pages.every((page) => b[page] && savedGroupOf(a[page]) === savedGroupOf(b[page]));
+}
+
+// Puts the shown rows where another window placed them, so the next save here does not write the earlier place back. An
+// archived row is not among the saved rows, and keeps its place for Undo.
+export function withPlacement(groups: Group[], saved: Record<string, Row>, rules: Rule[]) {
+  const rows = groups
+    .flatMap((group) => group.items)
+    .map(({ movedTo, ...row }) => {
+      const place = row.archived ? movedTo : saved[row.pageKey] && savedGroupOf(saved[row.pageKey]);
+      return place ? { ...row, movedTo: place } : row;
+    });
+  return groupRows(rows, rules);
 }
 
 export function groupNotifications(
@@ -354,8 +476,9 @@ export function groupNotifications(
 }
 
 function groupRows(rows: Row[], rules: Rule[]) {
-  const rowsByGroup = Map.groupBy(rows, (row) => row.movedTo ?? row.homeGroup);
-  return sortGroups([...rowsByGroup].map(([name, items]) => summarize(name, items.sort(byNewestRow))), rules);
+  const placed = [...rows].sort(rowOrder).map((row, place) => ({ ...row, place }));
+  const rowsByGroup = Map.groupBy(placed, (row) => row.movedTo ?? row.homeGroup);
+  return sortGroups([...rowsByGroup].map(([name, items]) => summarize(name, items)), rules);
 }
 
 // Applies changed rules to the shown rows. A row outside a database, or saved before rows held their database, stays in its group.
@@ -364,6 +487,13 @@ export function regroup(groups: Group[], rules: Rule[]) {
     .flatMap((group) => group.items)
     .map((row) => (row.database ? { ...row, homeGroup: groupNameOf(row.database, rules) } : row));
   return groupRows(rows, rules);
+}
+
+// Adds the rows that a new list no longer holds, such as the rows that the panel archived, to their groups.
+export function keepRows(groups: Group[], rows: Row[], rules: Rule[]) {
+  const shown = groups.flatMap((group) => group.items);
+  const shownPages = new Set(shown.map((row) => row.pageKey));
+  return groupRows([...shown, ...rows.filter((row) => !shownPages.has(row.pageKey))], rules);
 }
 
 export function moveRow(groups: Group[], pageKey: string, targetName: string, rules: Rule[]) {
@@ -376,7 +506,7 @@ export function moveRow(groups: Group[], pageKey: string, targetName: string, ru
   const without = groups.map((group) => summarize(group.name, group.items.filter((item) => item !== found)));
   const targetItems = without.find((group) => group.name === targetName)?.items ?? [];
   const others = without.filter((group) => group.items.length > 0 && group.name !== targetName);
-  return sortGroups([...others, summarize(targetName, [...targetItems, moved].sort(byNewestRow))], rules);
+  return sortGroups([...others, summarize(targetName, [...targetItems, moved].sort(byPlace))], rules);
 }
 
 export function moveTargets(groups: Group[], item: Row, currentGroup: string) {

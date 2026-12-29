@@ -28,7 +28,7 @@ Sort your Notion inbox into groups, mark what needs your action, clear the rest,
 - Mark what needs your action. Those rows stay at the top until you are done, even when you show only unread notifications.
 - Get one row per page, even when a page has many notifications.
 - Archive a row or a whole group, with Undo right in the row.
-- Keep your place. The list does not move under your pointer when you archive.
+- Work down the list with the keyboard. An archived row folds away after 2 seconds, or stays until you reload.
 - See the unread count on the toolbar icon, with no Notion tab open.
 - Keep the inbox in a Chrome side panel, next to any tab, at the width you choose.
 - Reply: open the thread from the inbox, and write in the Notion comment box.
@@ -85,5 +85,5 @@ Improve the Notion web app for the user: an inbox side panel with groups, schedu
 ## Test instructions tab
 
 ```text
-Sign in at https://app.notion.com. To get a notification, ask a member to mention you in a comment. Select the extension icon to open the panel. Select a row to open the page. Point to a row, and select Action, Move, or Archive. To create a group, select Move, then New group. Point to a comment row, and select Reply. Select the gear to open the settings. To schedule a comment, type in a Notion comment box, select the clock next to Send, and pick a time. The panel lists it under Scheduled.
+Sign in at https://app.notion.com. To get a notification, ask a member to mention you in a comment. Select the extension icon to open the panel. Select a row to open the page. Point to a row, and select the flag, Move, or Archive. To create a group, select Move, then New group. Point to a comment row, and select Reply. Select the gear to open the settings. To schedule a comment, type in a Notion comment box, select the clock next to Send, and pick a time. The panel lists it under Scheduled.
 ```

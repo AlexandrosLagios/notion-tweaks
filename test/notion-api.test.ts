@@ -180,7 +180,7 @@ test('a server error says that Notion did not answer, because Notion did not cha
   try {
     await assert.rejects(
       postComment({ userId: USER_ID, spaceId: 's1', blockId: 'b1', text: 'x' }),
-      { message: 'Notion did not answer saveTransactionsFanout (HTTP 502). Try again in a minute.' },
+      { message: 'Notion did not answer (HTTP 502). Try again in a minute.', cause: 'saveTransactionsFanout' },
     );
   } finally {
     globalThis.fetch = realFetch;

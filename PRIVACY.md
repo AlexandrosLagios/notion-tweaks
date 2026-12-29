@@ -33,6 +33,7 @@ The extension stores these items in your browser:
 - Each scheduled comment, in `chrome.storage.local`, until the extension sends the comment or you cancel it. The entry holds the comment text, the page title and path, the ids of the comment target, and the send time.
 - Your group rules, in `chrome.storage.sync`. If you turn on Chrome sync, Google syncs these rules between your Chrome browsers.
 - Your settings and your snippets, in `chrome.storage.sync`.
+- How the panel looks and works, such as the theme, the layout, and the order of the rows, in `chrome.storage.local`.
 - Each comment that waits for a reply, in `chrome.storage.local`, for at most 30 days. The entry holds the comment text, the page title and path, and the ids of the thread.
 
 To delete all these items, remove the extension from Chrome.

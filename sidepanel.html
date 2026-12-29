@@ -7,65 +7,135 @@
       :root {
         color-scheme: light dark;
         --surface: light-dark(#ffffff, #191919);
+        --raised: light-dark(#ffffff, #252525);
         --text: light-dark(#37352f, #d4d4d4);
-        --muted: light-dark(#787774, #9b9b9b);
+        --muted: light-dark(#6f6e69, #a5a5a5);
         --line: light-dark(#37352f14, #ffffff14);
-        --hover: light-dark(#37352f0a, #ffffff0a);
+        --control-line: light-dark(#37352f29, #ffffff29);
+        --hover: light-dark(#37352f0f, #ffffff0f);
         --accent: #2383e2;
+        --accent-tint: light-dark(#2383e214, #2383e229);
+        --warning: light-dark(#d9730d, #e8913a);
+        --danger: light-dark(#e03e3e, #ff6b6b);
+        --shadow: 0 1px 2px #0000001a, 0 4px 12px #0000001f;
+        --radius: 6px;
       }
       body { margin: 0; font: 14px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--surface); color: var(--text); }
-      .panel { box-sizing: border-box; height: 100vh; overflow-y: auto; padding: 12px 14px; }
-      header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-      header strong { flex: 1; font-size: 15px; white-space: nowrap; }
-      .badge { margin-left: 6px; padding: 1px 6px; border-radius: 9px; font-size: 11px; color: #fff; background: var(--accent); }
-      summary { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; font-weight: 600; }
-      summary::before { content: '▸'; color: var(--muted); }
-      details[open] > summary::before { content: '▾'; }
-      .count { flex: 1; font-size: 12px; font-weight: 400; color: var(--muted); }
-      ul { list-style: none; margin: 0 0 8px; padding: 0; }
-      li { position: relative; min-height: 56px; padding: 6px 8px 6px 16px; border-top: 1px solid var(--line); }
+      ::selection { background: var(--accent-tint); }
+      .panel { box-sizing: border-box; height: 100vh; overflow-y: auto; padding: 8px 10px 16px; scrollbar-width: thin; scrollbar-color: var(--control-line) transparent; }
+
+      header { position: sticky; top: -8px; z-index: 2; display: flex; align-items: center; gap: 2px; margin: -8px -10px 4px; padding: 8px 10px; background: var(--surface); border-bottom: 1px solid var(--line); }
+      header strong { flex: 1; display: flex; align-items: center; min-width: 0; font-size: 15px; white-space: nowrap; }
+      header select { max-width: 40%; text-overflow: ellipsis; border-color: transparent; }
+      header select:hover { background: var(--hover); }
+      .badge { margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 17px; font-variant-numeric: tabular-nums; color: #fff; background: var(--accent); }
+
+      button, select, input { font: inherit; font-size: 12px; padding: 3px 8px; cursor: pointer; color: inherit; background: transparent; border-radius: 4px; border: 1px solid var(--control-line); }
+      button:hover { background: var(--hover); }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .icon { display: block; }
+      .icon-button { position: relative; display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border-color: transparent; color: var(--muted); }
+      .icon-button:hover, .icon-button:focus-within { color: var(--text); background: var(--hover); }
+      /* The tooltip shows at once, below the button and aligned to its right edge, so it stays inside the panel. */
+      [data-tip]:hover::after, [data-tip]:has(:focus-visible)::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; width: max-content; max-width: 220px; padding: 3px 7px; border-radius: 4px; font-size: 11px; line-height: 1.35; font-weight: 400; text-align: left; white-space: normal; color: var(--surface); background: var(--text); box-shadow: var(--shadow); pointer-events: none; }
+      .icon-select select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+      .icon-select:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+      details + details, details + .load-more { margin-top: 10px; }
+      summary { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 2px; cursor: pointer; font-weight: 600; list-style: none; border-radius: 4px; }
+      summary::-webkit-details-marker { display: none; }
+      summary::before { content: ''; flex: none; width: 5px; height: 5px; margin: 0 3px 0 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 150ms ease-out; }
+      details[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+      summary:hover { background: var(--hover); }
+      .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .count { flex: 1; font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .group-action { border-color: transparent; color: var(--muted); font-weight: 400; }
+      .group-action:hover { color: var(--text); }
+      .group-action.confirm { color: #fff; background: var(--danger); border-color: var(--danger); }
+      .action-needed > summary > .name { color: var(--accent); }
+      .scheduled > summary > .name { color: var(--warning); }
+      .waiting > summary > .name { color: var(--muted); }
+
+      ul { list-style: none; margin: 2px 0 0; padding: 0; }
+      /* The scroll margin keeps a row that the keys select clear of the header on top and the Undo strip at the bottom. */
+      li { position: relative; padding: 7px 8px 8px 18px; border-radius: var(--radius); scroll-margin: 48px 0 56px; }
+      li + li { margin-top: 1px; }
       li:hover { background: var(--hover); }
-      li.unread::before { content: ''; position: absolute; left: 5px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-      li.unread a { font-weight: 600; }
-      li.current { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
-      li.archived a, li.archived small, li.archived .preview { opacity: 0.4; }
+      li.overdue::before, li.failed::before { content: ''; position: absolute; left: 7px; top: 14px; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }
+      /* The dot of an inbox row is a button: it marks the row read, and on a read row it shows as a ring under the pointer to mark it unread. */
+      .read-dot { position: absolute; left: 2px; top: 9px; z-index: 1; width: 16px; height: 16px; padding: 0; border: 0; background: none; }
+      .read-dot::before { content: ''; position: absolute; left: 5px; top: 5px; width: 6px; height: 6px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--muted); opacity: 0; }
+      li:hover .read-dot::before, .read-dot:focus-visible::before { opacity: 1; }
+      li.unread .read-dot::before { border: 0; background: var(--accent); opacity: 1; }
+      .read-dot[data-tip]:hover::after, .read-dot[data-tip]:focus-visible::after { right: auto; left: 0; }
+      li.current { background: var(--accent-tint); }
+      li.moved { animation: moved 1.5s ease-out; }
+      @keyframes moved { from { background: var(--accent-tint); } }
+      li.selected { outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+      li.archived a, li.archived small, li.archived .preview { opacity: 0.45; }
       .row { display: flex; align-items: flex-start; gap: 8px; }
       a { flex: 1; min-width: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-      a::after { content: ''; position: absolute; inset: 0; }
-      .age { min-width: 62px; font-size: 12px; line-height: 20px; text-align: right; color: var(--muted); }
-      button, select, input { font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; color: inherit; background: transparent; border-radius: 4px; border: 1px solid light-dark(#37352f33, #ffffff33); }
-      .row-actions { position: absolute; top: 3px; right: 8px; z-index: 1; display: flex; flex-direction: column; gap: 1px; opacity: 0; }
-      .row-actions button, .row-actions select { background: var(--surface); }
-      .row-actions button { min-width: 62px; padding: 1px 8px; }
-      .row-actions select { width: 62px; padding: 1px 0 1px 4px; }
-      li:hover .row-actions, .row-actions:focus-within, li.archived .row-actions { opacity: 1; }
-      .action-needed > summary > span:first-child { color: var(--accent); }
+      a::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+      a:focus-visible { outline: none; }
+      a:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+      .row > a { font-weight: 500; }
+      li.message-first .row > a { display: -webkit-box; overflow: hidden; font-weight: 400; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+      .who { font-weight: 600; }
+      mark { padding: 0 2px; border-radius: 3px; color: var(--accent); background: var(--accent-tint); }
+      /* A divider, not a group header: it does not close and has no actions, so it does not look like one. */
+      .list-heading { display: flex; align-items: center; gap: 6px; margin-top: 12px; padding: 8px 2px 4px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+      .unread-messages { flex: none; min-width: 8px; margin-top: 2px; padding: 0 4px; border-radius: 8px; font-size: 11px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; background: var(--accent-tint); }
+      .age { flex: none; font-size: 12px; line-height: 20px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
       li.archived .age { visibility: hidden; }
-      small { display: block; font-size: 12px; color: var(--muted); }
+      /* An archived row folds away after its delay, but not while the pointer is on its buttons, so its Undo stays in reach.
+         A row archived with e under a still pointer folds too. */
+      li.archived { overflow: hidden; interpolate-size: allow-keywords; animation: fold-row 200ms ease-in forwards; }
+      li.archived.stays { animation: none; }
+      li.archived:has(.row-actions:hover) { animation-play-state: paused; }
+      @keyframes fold-row { to { height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; opacity: 0; visibility: hidden; } }
+      small { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); }
       small::first-letter { text-transform: uppercase; }
-      .preview { display: -webkit-box; margin: 2px 0 0; overflow: hidden; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-      .error { color: #e03e3e; }
-      dialog { box-sizing: border-box; width: min(280px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 6px; color: inherit; background: var(--surface); }
+      .preview { display: -webkit-box; margin: 4px 0 0; overflow: hidden; font-size: 13px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+      /* The actions float over the end of the title, so the rows keep their height. */
+      .row-actions { position: absolute; top: 4px; right: 6px; z-index: 1; display: flex; gap: 1px; padding: 1px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
+      .row-actions button:not(.icon-button) { border-color: transparent; }
+      li:hover .row-actions, .row-actions:focus-within, li.archived .row-actions { opacity: 1; pointer-events: auto; }
+      li.overdue .row-actions, li.failed .row-actions { position: static; flex: none; margin: -4px -2px -4px 0; opacity: 1; pointer-events: auto; border-color: transparent; background: none; box-shadow: none; }
+
+      .load-more { display: block; width: 100%; padding: 6px; color: var(--muted); border-style: dashed; }
+      .undo-bar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 12px; background: var(--raised); box-shadow: var(--shadow); overflow: hidden; interpolate-size: allow-keywords; pointer-events: none; animation: fold-row 200ms ease-in forwards; }
+      /* The pointer reaches the row under the bar, and only Undo itself keeps the bar. */
+      .undo-bar button { pointer-events: auto; }
+      .undo-bar:has(button:hover), .undo-bar:focus-within { animation-play-state: paused; }
+      .undo-bar p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .notice { margin: 24px 0; text-align: center; color: var(--muted); }
+      .tip { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0 8px; padding: 6px 4px 6px 10px; border-radius: var(--radius); font-size: 12px; color: var(--muted); background: var(--hover); }
+      .tip p { flex: 1; margin: 3px 0; }
+      .error { color: var(--danger); }
+
+      dialog { box-sizing: border-box; width: min(280px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--line); border-radius: 8px; color: inherit; background: var(--raised); box-shadow: var(--shadow); }
+      dialog::backdrop { background: #0000004d; }
       dialog label { display: block; margin-bottom: 6px; font-weight: 600; }
-      dialog input { box-sizing: border-box; width: 100%; padding: 4px 8px; font-size: 14px; cursor: text; }
-      .space { min-width: 0; max-width: 40%; text-overflow: ellipsis; }
-      .dialog-actions { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 10px; }
-      dialog textarea { box-sizing: border-box; width: 100%; margin-bottom: 8px; padding: 4px 8px; font: inherit; color: inherit; background: transparent; border-radius: 4px; border: 1px solid light-dark(#37352f33, #ffffff33); resize: vertical; }
-      .dialog-title { margin: 0 0 8px; color: var(--muted); overflow-wrap: anywhere; }
-      li.can-reply { min-height: 80px; }
-      #edit-time { width: min(320px, calc(100vw - 32px)); }
-      .scheduled li { min-height: 80px; }
-      .scheduled > summary > span:first-child { color: #d9730d; }
-      li.overdue::before, li.failed::before { content: ''; position: absolute; left: 5px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: #d9730d; }
-      #settings { width: min(320px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
-      #settings fieldset { margin: 0 0 10px; padding: 0; border: 0; }
-      #settings legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
-      #settings label { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-weight: 400; cursor: pointer; }
-      #settings input[type=checkbox] { width: auto; margin: 0; }
-      #settings .hint { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+      dialog input { box-sizing: border-box; width: 100%; padding: 5px 8px; font-size: 14px; cursor: text; }
+      .dialog-actions { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 12px; }
+      .dialog-actions button:first-child { color: #fff; background: var(--accent); border-color: var(--accent); }
+      dialog textarea { box-sizing: border-box; width: 100%; margin-bottom: 8px; padding: 5px 8px; font: inherit; color: inherit; background: transparent; border-radius: 4px; border: 1px solid var(--control-line); resize: vertical; }
+      .dialog-title { margin: 0 0 10px; font-weight: 600; overflow-wrap: anywhere; }
+      .dialog-title small { font-weight: 400; }
+      #edit-time, #settings, #keys { width: min(320px, calc(100vw - 32px)); }
+      #settings { max-height: calc(100vh - 32px); }
+      #settings fieldset { margin: 0 0 14px; padding: 0; border: 0; }
+      #settings legend { margin-bottom: 6px; padding: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+      #settings label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 0; font-weight: 400; cursor: pointer; }
+      #settings input[type=checkbox] { width: auto; margin: 0; accent-color: var(--accent); }
+      #settings .hint, #keys .hint { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+      #keys .hint { margin: 12px 0 0; }
+      .shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; align-items: center; }
+      .shortcuts dd { margin: 0; }
+      kbd { display: inline-block; min-width: 18px; margin-right: 3px; padding: 0 5px; border: 1px solid var(--control-line); border-radius: 4px; font: 11px/18px ui-monospace, SFMono-Regular, monospace; text-align: center; }
       #settings .snippet { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
       #settings .snippet textarea { flex: 1; margin: 0; }
-      .waiting > summary > span:first-child { color: var(--muted); }
     </style>
   </head>
   <body>
@@ -94,6 +164,51 @@
     <dialog id="settings">
       <form method="dialog">
         <p class="dialog-title">Settings</p>
+        <fieldset>
+          <legend>Theme</legend>
+          <select data-choice="theme" aria-label="Theme">
+            <option value="system">Same as the system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </fieldset>
+        <fieldset>
+          <legend>Layout</legend>
+          <select data-choice="layout" aria-label="Layout">
+            <option value="groups">Groups</option>
+            <option value="flat">One list, no groups</option>
+          </select>
+        </fieldset>
+        <fieldset>
+          <legend>Rows</legend>
+          <select data-choice="rowStyle" aria-label="Rows">
+            <option value="title">Page title first</option>
+            <option value="message">Comment first</option>
+          </select>
+        </fieldset>
+        <fieldset>
+          <legend>After an archive</legend>
+          <select data-choice="afterArchive" aria-label="After an archive">
+            <option value="stay">Stay in the list</option>
+            <option value="open">Open the next row</option>
+          </select>
+        </fieldset>
+        <fieldset>
+          <legend>Hide archived rows</legend>
+          <select data-choice="archivedRows" aria-label="Hide archived rows">
+            <option value="fold">After 2 seconds</option>
+            <option value="stay">On Reload</option>
+          </select>
+        </fieldset>
+        <fieldset>
+          <legend>Sort rows</legend>
+          <select data-choice="sort" aria-label="Sort rows">
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="unread">Unread first</option>
+            <option value="person">By person, A to Z</option>
+          </select>
+        </fieldset>
         <div class="switches"></div>
         <fieldset>
           <legend>Snippets</legend>
@@ -102,6 +217,20 @@
           <button type="button" class="add-snippet">Add a snippet</button>
           <p class="error snippet-error" hidden></p>
         </fieldset>
+        <fieldset>
+          <legend>Keyboard</legend>
+          <button type="button" class="show-keys">Keyboard shortcuts</button>
+        </fieldset>
+        <div class="dialog-actions">
+          <button value="">Done</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="keys">
+      <form method="dialog">
+        <p class="dialog-title">Keyboard shortcuts</p>
+        <dl class="shortcuts"></dl>
+        <p class="hint">Click in the panel first. Alt+Shift+N opens the panel from any tab, unless you change it at chrome://extensions/shortcuts.</p>
         <div class="dialog-actions">
           <button value="">Done</button>
         </div>

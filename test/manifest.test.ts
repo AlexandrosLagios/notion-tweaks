@@ -46,3 +46,7 @@ test('the manifest exposes to Notion only the modules that the content scripts l
     { resources: ['src/picker.js', 'src/schedule.js', 'src/enhancements.js', 'src/page-tools.js'], matches: ['https://app.notion.com/*'] },
   ]);
 });
+
+test('Alt+Shift+N opens the side panel, because the action opens the panel on a click', () => {
+  assert.deepEqual(manifest.commands._execute_action.suggested_key, { default: 'Alt+Shift+N' });
+});

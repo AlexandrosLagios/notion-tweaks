@@ -5,8 +5,9 @@ import * as NotionTweaksSchedule from './schedule.ts';
 import * as NotionTweaksSettings from './settings-view.ts';
 import * as NotionTweaksWaiting from './waiting.ts';
 import * as NotionTweaksEnhancements from './enhancements.ts';
+import * as NotionTweaksKeys from './keys.ts';
 import type { CommentRef, InboxType, Space, ThreadRef } from './notion-api.ts';
-import type { Group, Row, Rule } from './grouping.ts';
+import type { Group, Row, Rule, Sort } from './grouping.ts';
 import type { Handlers, View } from './panel.ts';
 import type { ScheduledComment } from './schedule.ts';
 import type { WaitingEntry } from './waiting.ts';
@@ -54,6 +55,8 @@ let listIsStale = false;
 let scheduled: ScheduledComment[] = [];
 let waiting: WaitingEntry[] = [];
 let settings: Settings = {};
+let tipDismissed = true;
+let choices = NotionTweaksSettings.CHOICES;
 
 const spacesOfUser = () => (spaces.userId === userId ? spaces.list : []);
 
@@ -64,7 +67,20 @@ const dueWaiting = () =>
 
 const render = () =>
   NotionTweaksPanel.render(
-    { ...view, inboxType, unreadCount, currentId, spaces: spacesOfUser(), spaceId, scheduled, waiting: dueWaiting() },
+    {
+      ...view,
+      inboxType,
+      unreadCount,
+      currentId,
+      spaces: spacesOfUser(),
+      spaceId,
+      scheduled,
+      waiting: dueWaiting(),
+      showTip: !tipDismissed,
+      flat: choices.layout === 'flat',
+      messageFirst: choices.rowStyle === 'message',
+      keepArchived: choices.archivedRows === 'stay',
+    },
     handlers,
   );
 
@@ -100,16 +116,12 @@ function showUnreadCount(count: number | undefined) {
   refreshIfStale();
 }
 
-// ponytail: one panel writes the flags; read them before each write if two windows ever overwrite each other.
+// Every window has its own panel. A flag in one panel reaches the others through storage, so a save here keeps it.
 function saveRows() {
   if (view.status !== 'ready') {
     return;
   }
-  const rows = view.groups.flatMap((group) => group.items).filter((item) => item.movedTo && !item.archived);
-  const otherSpaceRows = Object.values(movedRows).filter((row) => !isInSpace(row));
-  movedRows = Object.fromEntries(
-    [...otherSpaceRows, ...rows.map((row) => ({ ...row, spaceId }))].map((row) => [row.pageKey, row]),
-  );
+  movedRows = NotionTweaksGrouping.rowsToSave(movedRows, view.groups.flatMap((group) => group.items), spaceId);
   chrome.storage.local.set({ flaggedRows: movedRows }).catch(console.error);
   const groups = view.groups
     .map((group) => ({ ...group, items: group.items.filter((item) => !item.archived) }))
@@ -162,7 +174,8 @@ function refreshSpaces() {
     });
 }
 
-async function load() {
+// A load keeps the rows that the panel archived, so "Undo" stays, unless the load comes from "Reload".
+async function load(keepUndo: boolean) {
   const loadId = ++latestLoadId;
   try {
     const currentSpaceId = await chosenSpaceId();
@@ -173,11 +186,17 @@ async function load() {
     }
     spaceId = currentSpaceId;
     listIsStale = false;
+    // Read after the answer, so a row archived while the list loads keeps its Undo.
+    const archivedRows = keepUndo && view.status === 'ready' ? view.groups.flatMap((group) => group.items).filter((item) => item.archived) : [];
     const movedRowsOfSpace = Object.fromEntries(Object.entries(movedRows).filter(([, row]) => isInSpace(row)));
     view = {
       status: 'ready',
       groups: NotionTweaksGrouping.markArchived(
-        NotionTweaksGrouping.groupNotifications(response, rules, movedRowsOfSpace),
+        NotionTweaksGrouping.keepRows(
+          NotionTweaksGrouping.groupNotifications(response, rules, movedRowsOfSpace),
+          archivedRows,
+          rules,
+        ),
         archivedIds,
       ),
       canLoadMore: response.notificationIds.length >= size,
@@ -201,17 +220,17 @@ async function load() {
   }
 }
 
-function refresh() {
+function refresh(keepUndo = true) {
   view = view.status === 'ready' ? { ...view, refreshing: true } : LOADING;
   render();
-  load();
+  load(keepUndo);
 }
 
 function reloadFromStart() {
   size = PAGE_SIZE;
   view = LOADING;
   render();
-  load();
+  load(false);
 }
 
 function showRowChange(changeGroups: (groups: Group[]) => Group[], groupName: string, error?: string) {
@@ -226,6 +245,8 @@ function showRowChange(changeGroups: (groups: Group[]) => Group[], groupName: st
   }
 }
 
+const rowsText = (items: Row[]) => (items.length === 1 ? `“${items[0].title}”` : `${items.length} rows`);
+
 async function changeArchivedState(items: Row[], groupName: string, archive: boolean, write: () => Promise<unknown>) {
   const notificationIds = items.flatMap((item) => item.ids);
   const apply = (archived: boolean) =>
@@ -239,7 +260,8 @@ async function changeArchivedState(items: Row[], groupName: string, archive: boo
     refreshUnreadCount(spaceId);
   } catch (error) {
     apply(!archive);
-    showArchivedState((error as Error).message);
+    const change = archive ? 'archive' : 'restore';
+    showArchivedState(`Could not ${change} ${rowsText(items)}. ${(error as Error).message}`);
   }
 }
 
@@ -293,6 +315,11 @@ async function openRow(item: Row, groupName: string, focusReply?: ThreadRef) {
 }
 
 const handlers: Handlers = {
+  onDismissTip() {
+    tipDismissed = true;
+    chrome.storage.local.set({ tipDismissed }).catch(console.error);
+    render();
+  },
   onStopWaiting(id) {
     chrome.runtime.sendMessage({ stopWaiting: id }).catch(console.error);
   },
@@ -301,7 +328,7 @@ const handlers: Handlers = {
   },
   onReload() {
     spacesFetchedFor = undefined;
-    refresh();
+    refresh(false);
   },
   onLoadMore() {
     size += PAGE_SIZE;
@@ -358,7 +385,21 @@ const handlers: Handlers = {
       await enqueueWrite(unreadIds, () => NotionTweaksApi.markNotificationsRead(spaceId, unreadIds));
       refreshUnreadCount(spaceId);
     } catch (error) {
-      showUnreadIds(unreadIds, (error as Error).message);
+      showUnreadIds(unreadIds, `Could not mark ${rowsText([item])} as read. ${(error as Error).message}`);
+    }
+  },
+  // The newest notification of the row turns unread, so the unread count goes up by one.
+  async onUnread(item, groupName) {
+    const { id, unreadIds } = item;
+    const showUnreadIds = (ids: string[], error?: string) =>
+      showRowChange((groups) => NotionTweaksGrouping.withUnreadIds(groups, id, ids), groupName, error);
+    countBaseline = undefined;
+    showUnreadIds([id]);
+    try {
+      await enqueueWrite([id], () => NotionTweaksApi.markNotificationsUnread(spaceId, [id]));
+      refreshUnreadCount(spaceId);
+    } catch (error) {
+      showUnreadIds(unreadIds, `Could not mark ${rowsText([item])} as unread. ${(error as Error).message}`);
     }
   },
   onOpen(item, groupName) {
@@ -374,7 +415,7 @@ const handlers: Handlers = {
     }
   },
   onEditComment(entry) {
-    NotionTweaksPanel.askSendAt(entry.title, async (sendAt) => {
+    NotionTweaksPanel.askSendAt(entry, async (sendAt) => {
       const { error } = await chrome.runtime.sendMessage<unknown, { error?: string }>({
         reschedule: { id: entry.id, sendAt },
       });
@@ -396,30 +437,46 @@ chrome.storage.session.onChanged.addListener(({ unreadCount: change }) => {
     showUnreadCount(change.newValue as number | undefined);
   }
 });
-chrome.storage.local.onChanged.addListener(
-  ({ [NotionTweaksSchedule.SCHEDULE_KEY]: scheduleChange, [NotionTweaksWaiting.WAITING_KEY]: waitingChange }) => {
-    if (scheduleChange) {
-      scheduled = (scheduleChange.newValue as ScheduledComment[] | undefined) ?? [];
+chrome.storage.local.onChanged.addListener((changes) => {
+  const { [NotionTweaksSchedule.SCHEDULE_KEY]: scheduleChange, [NotionTweaksWaiting.WAITING_KEY]: waitingChange, flaggedRows: flaggedChange } = changes;
+  const changedChoices = Object.entries(changes).filter(([name]) => name in NotionTweaksSettings.CHOICES);
+  if (scheduleChange) {
+    scheduled = (scheduleChange.newValue as ScheduledComment[] | undefined) ?? [];
+  }
+  if (waitingChange) {
+    waiting = (waitingChange.newValue as WaitingEntry[] | undefined) ?? [];
+  }
+  choices = { ...choices, ...Object.fromEntries(changedChoices.map(([name, { newValue }]) => [name, newValue])) };
+  if (changes.sort) {
+    NotionTweaksGrouping.setSort(choices.sort as Sort);
+    showRowChange((groups) => NotionTweaksGrouping.regroup(groups, rules), '');
+  }
+  const savedRows = (flaggedChange?.newValue ?? {}) as Record<string, Row>;
+  if (flaggedChange && !NotionTweaksGrouping.samePlacement(savedRows, movedRows)) {
+    // Another window flagged or moved a row. The list loads again once the pointer leaves the panel.
+    movedRows = savedRows;
+    if (view.status === 'ready') {
+      view = { ...view, groups: NotionTweaksGrouping.withPlacement(view.groups, savedRows, rules) };
     }
-    if (waitingChange) {
-      waiting = (waitingChange.newValue as WaitingEntry[] | undefined) ?? [];
-    }
-    if (scheduleChange || waitingChange) {
-      render();
-    }
-  },
-);
+    listIsStale = true;
+    refreshIfStale();
+  }
+  if (scheduleChange || waitingChange || changedChoices.length) {
+    render();
+  }
+});
 chrome.storage.sync.onChanged.addListener(({ [NotionTweaksEnhancements.SETTINGS_KEY]: change }) => {
   if (change) {
     settings = (change.newValue as Settings | undefined) ?? {};
     render();
   }
 });
+NotionTweaksKeys.startKeys(document.getElementById('root')!, document.getElementById('keys') as HTMLDialogElement, () => choices.afterArchive === 'open');
 document.documentElement.addEventListener('pointerleave', refreshIfStale);
 document.addEventListener('focusout', () => setTimeout(refreshIfStale));
 
 Promise.all([
-  chrome.storage.local.get<{ inboxType?: InboxType; flaggedRows?: Record<string, Row> }>(['inboxType', 'flaggedRows']),
+  chrome.storage.local.get<{ inboxType?: InboxType; flaggedRows?: Record<string, Row>; tipDismissed?: boolean }>(['inboxType', 'flaggedRows', 'tipDismissed']),
   chrome.storage.sync.get<{ rulesText?: string }>('rulesText'),
   NotionTweaksSchedule.readSchedule(),
   NotionTweaksWaiting.readWaiting(),
@@ -429,11 +486,16 @@ Promise.all([
     'spaces',
     'unreadCount',
   ]),
-]).then(([stored, synced, storedSchedule, storedWaiting, storedSettings, session]) => {
+  NotionTweaksSettings.readChoices(),
+  NotionTweaksPanel.readCollapsed(),
+]).then(([stored, synced, storedSchedule, storedWaiting, storedSettings, session, storedChoices]) => {
+  choices = storedChoices;
+  NotionTweaksGrouping.setSort(choices.sort as Sort);
   scheduled = storedSchedule;
   waiting = storedWaiting;
   settings = storedSettings;
   inboxType = stored.inboxType ?? inboxType;
+  tipDismissed = stored.tipDismissed ?? false;
   movedRows = stored.flaggedRows ?? movedRows;
   rules = NotionTweaksGrouping.parseRules(synced.rulesText ?? '');
   unreadCount = session.unreadCount;

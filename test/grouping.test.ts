@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  rowsToSave,
   ACTION_NEEDED_GROUP,
   parseRules,
   resolveDatabaseId,
@@ -10,8 +11,14 @@ import {
   databaseMoveTargets,
   setRule,
   regroup,
+  keepRows,
   markArchived,
+  samePlacement,
+  withPlacement,
+  unreadMessages,
   withUnreadIds,
+  setSort,
+  allRows,
 } from '../src/grouping.ts';
 import type { Group, RecordMap, Row } from '../src/grouping.ts';
 import log from './fixtures/notification-log.json' with { type: 'json' };
@@ -144,6 +151,7 @@ test('groupNotifications describes each row for the panel', () => {
     homeGroup: 'Engineering',
     ids: [B7, B1],
     unreadIds: [B1],
+    unreadComments: { [B1]: 1 },
     path: '/p/a1000000000040008000000000000001?d=d1a00000000040008000000000000001',
     discussionId: 'd1a00000-0000-4000-8000-000000000001',
     title: 'Fix login',
@@ -152,6 +160,7 @@ test('groupNotifications describes each row for the panel', () => {
     preview: 'Please check',
     endTime: 7000,
     database: TASKS_DATABASE,
+    place: 1,
   });
 });
 
@@ -311,7 +320,7 @@ test('groupNotifications keeps a flagged row that the response does not hold', (
   const stored = fixLoginRow();
   const [section] = groupNotifications({ notificationIds: [], recordMap: {} }, [], flagged(stored));
   assert.equal(section.name, ACTION_NEEDED_GROUP);
-  assert.deepEqual(section.items, [{ ...stored, movedTo: ACTION_NEEDED_GROUP }]);
+  assert.deepEqual(section.items, [{ ...stored, movedTo: ACTION_NEEDED_GROUP, place: 0 }]);
 });
 
 test('groupNotifications updates a flagged row and keeps the notifications that the response does not hold', () => {
@@ -514,4 +523,207 @@ test('regroup applies a new rule to the shown rows and keeps a moved row where i
     placement(regroup(shown, parseRules(rulesText))),
     placement(groupsFor(rulesText, movedTo(q1Notes, ACTION_NEEDED_GROUP))),
   );
+});
+
+test('keepRows puts an archived row back in its group, and keeps the row that the new list holds', () => {
+  const rules = parseRules(RULES_TEXT);
+  const archived = { ...fixLoginRow(), archived: true };
+  const withoutRow = groupsFor(RULES_TEXT).map((group) => ({ ...group, items: group.items.filter((item) => item.pageKey !== FIX_LOGIN_PAGE) }));
+  const kept = keepRows(withoutRow, [archived], rules);
+  assert.deepEqual(groupNames(kept), groupNames(groupsFor(RULES_TEXT)));
+  assert.ok(kept[0].items.some((item) => item.pageKey === FIX_LOGIN_PAGE && item.archived));
+  assert.deepEqual(keepRows(groupsFor(RULES_TEXT), [archived], rules), groupsFor(RULES_TEXT));
+});
+
+test('the sort setting orders the rows of a group, and newest first is the default', () => {
+  const row = (id: string, endTime: number, actor: string, unread: boolean) =>
+    ({ id, pageKey: id, homeGroup: 'G', ids: [id], unreadIds: unread ? [id] : [], actors: [actor], endTime }) as unknown as Row;
+  const groups: Group[] = [
+    { name: 'G', unread: 1, activeCount: 3, items: [row('b', 2, 'Zoe', false), row('a', 1, 'Maya', true), row('c', 3, 'Ann', false)] },
+  ];
+  const order = (sort?: 'newest' | 'oldest' | 'unread' | 'person') => {
+    setSort(sort);
+    return regroup(groups, [])[0].items.map((item) => item.id).join('');
+  };
+  try {
+    assert.equal(order(), 'cba');
+    assert.equal(order('oldest'), 'abc');
+    assert.equal(order('unread'), 'acb');
+    assert.equal(order('person'), 'cab');
+  } finally {
+    setSort('newest');
+  }
+});
+
+test('by person orders the rows of a group, and the database groups stay newest first', () => {
+  const row = (id: string, endTime: number, actor: string) =>
+    ({ id, pageKey: id, homeGroup: id.toUpperCase(), ids: [id], unreadIds: [], actors: [actor], endTime }) as unknown as Row;
+  const groups: Group[] = [
+    { name: 'A', unread: 0, activeCount: 1, items: [row('a', 1, 'Ann')] },
+    { name: 'Z', unread: 0, activeCount: 1, items: [row('z', 2, 'Zoe')] },
+  ];
+  try {
+    setSort('person');
+    assert.deepEqual(regroup(groups, []).map((group) => group.name), ['Z', 'A']);
+  } finally {
+    setSort('newest');
+  }
+});
+
+test('allRows lists the rows of every group in the chosen order, each with its group', () => {
+  const at = (id: string, endTime: number, unread = false) =>
+    ({ id, pageKey: id, homeGroup: id[0].toUpperCase(), ids: [id], endTime, unreadIds: unread ? [id] : [], actors: [] }) as unknown as Row;
+  const groups: Group[] = [
+    { name: 'A', unread: 0, activeCount: 2, items: [at('a1', 3), at('a2', 1, true)] },
+    { name: 'B', unread: 1, activeCount: 1, items: [at('b1', 2, true)] },
+  ];
+  const ids = (list: Group[]) => allRows(list).map(({ item }) => item.id);
+  try {
+    assert.deepEqual(allRows(regroup(groups, [])).map(({ item, groupName }) => `${item.id}:${groupName}`), ['a1:A', 'b1:B', 'a2:A']);
+    setSort('oldest');
+    assert.deepEqual(ids(regroup(groups, [])), ['a2', 'b1', 'a1']);
+    // Under "Unread first", a row that opens turns read, and stays in its place until the list is grouped again.
+    setSort('unread');
+    const unreadFirst = regroup(groups, []);
+    assert.deepEqual(ids(unreadFirst), ['b1', 'a2', 'a1']);
+    const afterOpen = withUnreadIds(unreadFirst, 'b1', []);
+    assert.deepEqual(ids(afterOpen), ['b1', 'a2', 'a1']);
+    assert.deepEqual(ids(regroup(afterOpen, [])), ['a2', 'a1', 'b1']);
+  } finally {
+    setSort(undefined);
+  }
+});
+
+test('a reaction on the page does not hide the newest comment, which the row opens', () => {
+  const wrap = (records: Record<string, any>) =>
+    Object.fromEntries(Object.entries(records).map(([id, value]) => [id, { value: { value: { id, ...value } } }]));
+  const page = 'p1';
+  const reacted = { type: 'reacted', activity_id: 'a1', navigable_block_id: page, end_time: 20, read: true };
+  const grouped = { type: 'grouped-commented', child_notification_ids: ['n3'], navigable_block_id: page, end_time: 10, read: true };
+  const commented = { type: 'commented', activity_id: 'a2', navigable_block_id: page, end_time: 10, read: true };
+  const reactionLog = {
+    notificationIds: ['n1', 'n2'],
+    recordMap: {
+      notification: wrap({ n1: reacted, n2: grouped, n3: commented }),
+      activity: wrap({
+        a1: { discussion_id: 'd1', edits: [{ type: 'reaction-created', discussion_id: 'd1', reaction_id: 'r1' }] },
+        a2: { discussion_id: 'd1', edits: [{ type: 'comment-created', comment_id: 'c1', timestamp: 10, comment_data: { parent_id: 'd1', text: [['Looks good']] } }] },
+      }),
+      discussion: wrap({ d1: { parent_id: page } }),
+      block: wrap({ [page]: { properties: { title: [['Page']] } } }),
+      reaction: wrap({ r1: { icon: '👀' } }),
+    },
+  };
+  const [row] = groupNotifications(reactionLog as any, [], {}).flatMap((group) => group.items);
+  assert.deepEqual(row.verbs, ['reacted 👀', 'commented']);
+  assert.equal(row.discussionId, 'd1');
+  assert.equal(row.path, '/p/p1?d=d1&c=c1');
+});
+
+test('a connector request, a retired agent model, and a database page get a title instead of Untitled', () => {
+  const wrap = (records: Record<string, any>) =>
+    Object.fromEntries(Object.entries(records).map(([id, value]) => [id, { value: { value: { id, ...value } } }]));
+  const edited = (edit: object) => ({ edits: [{ timestamp: 1, ...edit }] });
+  const titled = {
+    notificationIds: ['n1', 'n2', 'n3'],
+    recordMap: {
+      notification: wrap({
+        n1: { type: 'access-requested', activity_id: 'a1', end_time: '3' },
+        n2: { type: 'model-migration-notification', activity_id: 'a2', end_time: '2' },
+        n3: { type: 'meeting-note-filing-destination-changed', activity_id: 'a3', end_time: '1', navigable_block_id: 'b1' },
+      }),
+      activity: wrap({
+        a1: edited({ connector_type: 'google_drive' }),
+        a2: edited({ subject: { workflow_name: 'Support agent' } }),
+        a3: edited({}),
+      }),
+      block: wrap({ b1: { type: 'collection_view_page', collection_id: 'c1' } }),
+      collection: wrap({ c1: { name: [['Meeting notes']] } }),
+    },
+  };
+  const rows = groupNotifications(titled as any, [], {}).flatMap((group) => group.items);
+  assert.deepEqual(
+    rows.map((row) => [row.title, row.verbs[0]]).sort(),
+    [['Google Drive connector', 'asked to connect'], ['Meeting notes', 'changed where meeting notes go'], ['Support agent', 'model retired']],
+  );
+});
+
+test('a preview that mentions the reader names the mention, so the panel can mark it', () => {
+  const wrap = (records: Record<string, any>) =>
+    Object.fromEntries(Object.entries(records).map(([id, value]) => [id, { value: { value: { id, ...value } } }]));
+  const text = [['Can you check, '], ['‣', [['u', 'me']]], ['?']];
+  const mentioned = {
+    notificationIds: ['n1'],
+    recordMap: {
+      notification: wrap({ n1: { type: 'user-mentioned', user_id: 'me', activity_id: 'a1', end_time: '1', navigable_block_id: 'p1' } }),
+      activity: wrap({ a1: { discussion_id: 'd1', edits: [{ type: 'comment-created', comment_id: 'c1', timestamp: 1, comment_data: { parent_id: 'd1', text } }] } }),
+      discussion: wrap({ d1: { parent_id: 'p1' } }),
+      notion_user: wrap({ me: { name: 'Chris' } }),
+      block: wrap({ p1: { properties: { title: [['Page']] } } }),
+    },
+  };
+  const [row] = groupNotifications(mentioned as any, [], {}).flatMap((group) => group.items);
+  assert.equal(row.preview, 'Can you check, @Chris?');
+  assert.equal(row.mention, '@Chris');
+});
+
+test('a save keeps a row that another window flagged, and drops a row that this panel unflagged or archived', () => {
+  const rowOf = (pageKey: string, extra: Partial<Row> = {}) => ({ id: pageKey, pageKey, ids: [pageKey], unreadIds: [], ...extra }) as Row;
+  const saved = {
+    elsewhere: rowOf('elsewhere', { movedTo: 'Action needed', spaceId: 's1' }),
+    unflagged: rowOf('unflagged', { movedTo: 'Action needed', spaceId: 's1' }),
+    archived: rowOf('archived', { movedTo: 'Action needed', spaceId: 's1' }),
+  };
+  const shown = [rowOf('unflagged'), rowOf('archived', { movedTo: 'Action needed', archived: true }), rowOf('new', { movedTo: 'Action needed' })];
+  assert.deepEqual(Object.keys(rowsToSave(saved, shown, 's1')).sort(), ['elsewhere', 'new']);
+});
+
+test('a row counts its unread messages: each new comment of a thread, without the read and the deleted ones, and one for a mention', () => {
+  const wrap = (records: Record<string, any>) =>
+    Object.fromEntries(Object.entries(records).map(([id, value]) => [id, { value: { value: { id, ...value } } }]));
+  const on = { navigable_block_id: 'p1', end_time: 1 };
+  const commented = (...ids: string[]) => ({ edits: ids.map((id) => ({ type: 'comment-created', comment_id: id, timestamp: 1 })) });
+  const log = {
+    notificationIds: ['thread', 'mention', 'seen'],
+    recordMap: {
+      notification: wrap({
+        thread: { ...on, type: 'grouped-commented', read: false, child_notification_ids: ['old', 'two', 'one'] },
+        old: { activity_id: 'a-old', read: true },
+        two: { activity_id: 'a-two', read: false },
+        one: { activity_id: 'a-one', read: false },
+        mention: { ...on, type: 'user-mentioned', activity_id: 'a-mention', read: false },
+        seen: { ...on, type: 'grouped-commented', read: true, child_notification_ids: ['one'] },
+      }),
+      activity: wrap({
+        'a-old': commented('c1'),
+        'a-two': commented('c2', 'c3'),
+        'a-one': commented('c4', 'c5'),
+        'a-mention': { edits: [{ type: 'mention-created', timestamp: 1 }] },
+      }),
+      comment: wrap({ c5: { alive: false } }),
+    },
+  };
+  const groups = groupNotifications(log as any, [], {});
+  const count = (shown: Group[]) => unreadMessages(shown[0].items[0]);
+  assert.equal(count(groups), 4);
+  assert.equal(count(withUnreadIds(groups, groups[0].items[0].id, [])), 0);
+  assert.equal(count(withUnreadIds(groups, groups[0].items[0].id, ['seen'])), 1);
+});
+
+test('two windows agree on the saved rows when the same rows are in the same groups, whatever place each window gives them', () => {
+  const saved = (rows: object) => rows as Record<string, Row>;
+  const here = saved({ p1: { movedTo: 'Later', place: 6 }, p2: {} });
+  assert.equal(samePlacement(here, saved({ p2: { movedTo: ACTION_NEEDED_GROUP }, p1: { place: 2, movedTo: 'Later' } })), true);
+  assert.equal(samePlacement(here, saved({ p1: { movedTo: 'Other' }, p2: {} })), false);
+  assert.equal(samePlacement(here, saved({ p1: { movedTo: 'Later' } })), false);
+  assert.equal(samePlacement(here, saved({ p1: { movedTo: 'Later' }, p3: {} })), false);
+});
+
+test('a flag or an unflag in another window moves the shown row, and an archived row keeps its place for Undo', () => {
+  const row = (pageKey: string, more: object = {}) => ({ id: pageKey, pageKey, homeGroup: 'Other', ids: [pageKey], unreadIds: [], endTime: 1, ...more }) as unknown as Row;
+  const shown = [row('p1'), row('p2', { movedTo: ACTION_NEEDED_GROUP }), row('p3', { movedTo: 'Later', archived: true })];
+  const groups = [{ name: 'Other', unread: 0, activeCount: 2, items: shown }];
+  const placed = withPlacement(groups, { p1: row('p1', { movedTo: ACTION_NEEDED_GROUP }) }, []);
+  const groupOf = (page: string) => placed.find(({ items }) => items.some(({ pageKey }) => pageKey === page))?.name;
+  assert.deepEqual(['p1', 'p2', 'p3'].map(groupOf), [ACTION_NEEDED_GROUP, 'Other', 'Later']);
 });
