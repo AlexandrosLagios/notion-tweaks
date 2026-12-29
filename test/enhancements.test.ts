@@ -15,7 +15,7 @@ test('a changed switch overrides its default', () => {
 test('the switches that start off are the ones that override a choice of the user or of Notion', () => {
   assert.deepEqual(
     ENHANCEMENTS.filter(({ defaultOn }) => !defaultOn).map(({ id }) => id),
-    ['open-full-page', 'full-width', 'small-text', 'hide-page-comments'],
+    ['open-full-page', 'full-width', 'small-text'],
   );
 });
 

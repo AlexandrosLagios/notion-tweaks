@@ -25,6 +25,20 @@ chrome.alarms.get(NotionTweaksWaiting.WAITING_ALARM).then(async (alarm) => {
   }
 });
 
+// An update leaves the stylesheet of the previous version in the open Notion tabs, so the switch script runs there again.
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== 'update') {
+    return;
+  }
+  const [switches] = chrome.runtime.getManifest().content_scripts!;
+  const tabs = await chrome.tabs.query({ url: switches.matches });
+  await Promise.all(
+    tabs.map((tab) =>
+      chrome.scripting.executeScript({ target: { tabId: tab.id! }, files: switches.js! }).catch(console.error),
+    ),
+  );
+});
+
 // ponytail: the color shows only next to an unread count; add a badge text if an overdue reply goes unseen.
 const showDecisionBadge = (list: ScheduledComment[]) =>
   chrome.action.setBadgeBackgroundColor({

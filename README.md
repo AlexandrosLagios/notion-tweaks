@@ -98,7 +98,6 @@ Below them, the dialog shows one switch for each feature, in three families.
 | Page tweaks | Full width | Off |
 | Page tweaks | Small text | Off |
 | Page tweaks | Guide lines for list indents | On |
-| Page tweaks | Hide the page comment bar | Off |
 | Page tweaks | Full table cell text on hover | On |
 
 The switches that override a choice of Notion for a page or a view start off. The groups, "Reply", and "Edit" have no switch.
@@ -131,7 +130,7 @@ A row that you open also shows its comment: the tab opens "3 more", "View replie
 
 ## Page tweaks
 
-The switches of the "Page tweaks" family change how each Notion page looks. "Full width" and "Small text" apply to every page. "Guide lines for list indents" draws a line beside the nested items of a bulleted list, a numbered list, and a to-do list. "Hide the page comment bar" hides the comment section at the top of a page while the page has no comment. A page with a comment shows its comments and the comment bar. "Full table cell text on hover" shows the whole text of a cut table cell in a tooltip when you point to the cell. A tweak relies on a Notion element, so a Notion release can stop the tweak.
+The switches of the "Page tweaks" family change how each Notion page looks. "Full width" and "Small text" apply to every page. "Guide lines for list indents" draws a line beside the nested items of a bulleted list, a numbered list, and a to-do list. "Full table cell text on hover" shows the whole text of a cut table cell in a tooltip when you point to the cell. A tweak relies on a Notion element, so a Notion release can stop the tweak.
 
 ## Copy and open
 

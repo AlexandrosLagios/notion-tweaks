@@ -16,7 +16,6 @@ export const ENHANCEMENTS = [
   { id: 'full-width', family: FAMILY.PAGE, label: 'Full width', defaultOn: false },
   { id: 'small-text', family: FAMILY.PAGE, label: 'Small text', defaultOn: false },
   { id: 'list-guides', family: FAMILY.PAGE, label: 'Guide lines for list indents', defaultOn: true },
-  { id: 'hide-page-comments', family: FAMILY.PAGE, label: 'Hide the page comment bar', defaultOn: false },
   { id: 'cell-tooltips', family: FAMILY.PAGE, label: 'Full table cell text on hover', defaultOn: true },
 ] as const;
 
