@@ -41,7 +41,7 @@ All the rows of the database move at once. To remove the rule, select "Move", an
 ## Use the panel
 
 1. Select the extension icon in the Chrome toolbar. The side panel opens, and Chrome makes room for the panel.
-2. To open a notification, select the row. The Notion tab opens the page without a reload and goes to the comment. The extension marks the row as read.
+2. To open a notification, select the row. The Notion tab opens the page without a reload and goes to the comment. After an update of the extension, a tab that was already open reloads once. The extension marks the row as read.
 3. To open a notification in a new tab, hold Cmd and select the row.
 4. To archive one row, point to the row, and select "Archive".
 5. To archive a group, select "Archive" in the group header, and then select "Archive <count>?" within 3 seconds.
@@ -103,6 +103,8 @@ A comment on selected text posts without the highlight in the page text.
 ### Reply from the panel
 
 Point to a row with a comment, and select "Reply". The Notion tab opens the thread, and puts the caret in the comment box. Select the send arrow to send now, or the clock to send later. When Notion shows no comment box within 5 seconds, the tab shows the thread, and you select the box.
+
+A row that you open also shows its comment: the tab opens "3 more", "View replies", or a cut thread in the margin when the comment is behind it, and scrolls to the comment. Scroll, click, or press a key in the page to stop that. After "Reply", this also keeps the caret where you put it.
 
 ## Page tweaks
 

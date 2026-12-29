@@ -1,7 +1,7 @@
 import * as NotionTweaksEnhancements from './enhancements.ts';
 import type { NotificationLog } from './grouping.ts';
 
-const NOTION_ORIGIN = 'https://app.notion.com';
+export const NOTION_ORIGIN = 'https://app.notion.com';
 const ACTIVE_USER_COOKIE = 'notion_user_id';
 export const ANY_USER = 'any-user';
 export const INBOX_TYPE = {
@@ -230,6 +230,9 @@ export function seenRecordIdOf(discussionId: string, userId: string) {
 // starts a discussion on a block, and quotes the selected text, if any.
 // The panel shows the text. A comment from a Notion comment box also keeps the rich text, with its mentions, links, and formatting.
 export type RichText = [string, unknown[]?][];
+// The ids of a comment link, without dashes.
+export type CommentRef = { discussionId: string; commentId: string };
+
 export type ThreadRef = { discussionId: string; rootCommentId?: string };
 export type Comment = { userId: string; spaceId: string; text: string; richText?: RichText } & (
   | ThreadRef

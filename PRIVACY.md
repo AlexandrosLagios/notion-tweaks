@@ -17,7 +17,7 @@ The extension reads these items from your Notion account:
 
 The extension uses these items only to show your inbox and to do what you ask, such as to archive a notification, to mark a notification as read, or to send a comment.
 
-On a Notion page, the extension reads a comment box when you select its clock button or its snippet button, and when you send a comment, to find a mention. The extension reads the page title and the page URL for the copy buttons, and the text of a table cell under the pointer for its tooltip. The extension reads no other page content.
+On a Notion page, the extension reads a comment box when you select its clock button or its snippet button, and when you send a comment, to find a mention. The extension reads the page title and the page URL for the copy buttons, and the text of a table cell under the pointer for its tooltip. When you open a row of the inbox, the extension reads the ids of the comments on the page, to find the comment and scroll to it. The extension reads no other page content.
 
 ## Where the data goes
 

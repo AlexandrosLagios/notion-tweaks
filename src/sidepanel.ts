@@ -5,7 +5,7 @@ import * as NotionTweaksSchedule from './schedule.ts';
 import * as NotionTweaksSettings from './settings-view.ts';
 import * as NotionTweaksWaiting from './waiting.ts';
 import * as NotionTweaksEnhancements from './enhancements.ts';
-import type { InboxType, Space, ThreadRef } from './notion-api.ts';
+import type { CommentRef, InboxType, Space, ThreadRef } from './notion-api.ts';
 import type { Group, Row, Rule } from './grouping.ts';
 import type { Handlers, View } from './panel.ts';
 import type { ScheduledComment } from './schedule.ts';
@@ -29,6 +29,7 @@ interface LastList {
 const PAGE_SIZE = 100;
 const FOCUS_RETRY_MS = 500;
 const FOCUS_GIVE_UP_MS = 5000;
+const RELOAD_GIVE_UP_MS = 15000;
 const LOADING: View = { status: 'loading' };
 const archivedIds = new Set<string>();
 const pendingWrites = new Map<string, Promise<unknown>>();
@@ -243,26 +244,52 @@ async function changeArchivedState(items: Row[], groupName: string, archive: boo
 }
 
 // A new tab loads its content script after the panel sends the message, so the send repeats until the script answers.
-async function sendFocusReply(tabId: number, focusReply: ThreadRef) {
-  const deadline = Date.now() + FOCUS_GIVE_UP_MS;
-  while (Date.now() < deadline) {
+// When the extension reloads or updates, the scripts in the open tabs stop answering, and only a reload of the tab
+// brings them back.
+async function sendToTab(tabId: number, isLatest: () => boolean, message: { showComment?: CommentRef; focusReply?: ThreadRef }) {
+  let deadline = Date.now() + FOCUS_GIVE_UP_MS;
+  let loadedWithoutAnswer = 0;
+  let hasReloaded = false;
+  while (isLatest() && Date.now() < deadline) {
     try {
-      await chrome.tabs.sendMessage(tabId, { focusReply });
+      await chrome.tabs.sendMessage(tabId, message);
       return;
     } catch {
+      const { status, url } = await chrome.tabs.get(tabId);
+      loadedWithoutAnswer += status === 'complete' ? 1 : 0;
+      if (loadedWithoutAnswer > 1 && !hasReloaded && isLatest()) {
+        // Chrome hides the address of another site from the extension. A tab that left Notion keeps its page.
+        if (!url?.startsWith(`${NotionTweaksApi.NOTION_ORIGIN}/`)) {
+          return;
+        }
+        hasReloaded = true;
+        deadline = Date.now() + RELOAD_GIVE_UP_MS;
+        await chrome.tabs.reload(tabId);
+      }
       await new Promise((resolve) => setTimeout(resolve, FOCUS_RETRY_MS));
     }
   }
 }
 
-function openRow(item: Row, groupName: string) {
+let latestOpen = 0;
+
+// Notion opens the page, but can leave the comment out of view, or closed behind "more". A row that opens while an
+// earlier one still waits for the tab replaces it, so the tab shows the comment of the last row.
+async function openRow(item: Row, groupName: string, focusReply?: ThreadRef) {
+  const open = ++latestOpen;
   currentId = item.id;
   if (item.unreadIds.length) {
     handlers.onRead(item, groupName);
   } else {
     render();
   }
-  return NotionTweaksApi.openPage(item.path);
+  const tabId = await NotionTweaksApi.openPage(item.path);
+  const query = new URL(item.path, location.origin).searchParams;
+  const [discussionId, commentId] = [query.get('d'), query.get('c')];
+  const showComment = commentId && discussionId ? { commentId, discussionId } : undefined;
+  if (tabId !== undefined && (showComment || focusReply)) {
+    await sendToTab(tabId, () => open === latestOpen, { showComment, focusReply });
+  }
 }
 
 const handlers: Handlers = {
@@ -340,10 +367,8 @@ const handlers: Handlers = {
   // The tab opens the thread, and then puts the caret in the Notion comment box of the thread.
   async onReply(item, groupName) {
     try {
-      const tabId = await openRow(item, groupName);
-      if (tabId !== undefined && item.discussionId) {
-        await sendFocusReply(tabId, { discussionId: item.discussionId, rootCommentId: item.rootCommentId });
-      }
+      const { discussionId, rootCommentId } = item;
+      await openRow(item, groupName, discussionId ? { discussionId, rootCommentId } : undefined);
     } catch (error) {
       console.error(error);
     }
