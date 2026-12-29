@@ -530,6 +530,10 @@ function pageLink(title: string, path: string) {
 
 function keepCollapsed(details: HTMLDetailsElement, name: string) {
   details.addEventListener('toggle', () => {
+    // An open section also fires this event when a render adds it.
+    if (details.open !== collapsedGroups.has(name)) {
+      return;
+    }
     if (details.open) {
       collapsedGroups.delete(name);
     } else {

@@ -184,10 +184,11 @@ async function load(keepUndo: boolean) {
     if (loadId !== latestLoadId) {
       return;
     }
+    const isSameSpace = spaceId === currentSpaceId;
     spaceId = currentSpaceId;
     listIsStale = false;
     // Read after the answer, so a row archived while the list loads keeps its Undo.
-    const archivedRows = keepUndo && view.status === 'ready' ? view.groups.flatMap((group) => group.items).filter((item) => item.archived) : [];
+    const archivedRows = keepUndo && isSameSpace && view.status === 'ready' ? view.groups.flatMap((group) => group.items).filter((item) => item.archived) : [];
     const movedRowsOfSpace = Object.fromEntries(Object.entries(movedRows).filter(([, row]) => isInSpace(row)));
     view = {
       status: 'ready',
